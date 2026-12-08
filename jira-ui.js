@@ -162,8 +162,24 @@
       document.body.removeChild(ta);
     }
   }
+  // ---- 캘린더 등록 ----
+  function addToCalendar() {
+    var msg = $('calMsg');
+    var type = $('jType').value, date = $('jDate').value, name = $('jName').value.trim();
+    if (!type || !date || !name) { msg.className = 'warn'; msg.textContent = '요청 구분·채용관명·배포 희망일이 있어야 캘린더에 등록할 수 있습니다.'; return Promise.resolve(); }
+    var kind = $('jTime').value === '16:30' ? 'urgent' : 'regular';
+    return window.TaskplanCal.add({
+      title: name, type: type, kind: kind, date: date,
+      requester: $('jReq').value.trim(), jira: '', memo: '',
+      urgentReason: kind === 'urgent' ? $('jUrgentReason').value.trim() : ''
+    }).then(function (r) { msg.className = r.ok ? 'ok' : 'warn'; msg.textContent = r.msg; });
+  }
+  function syncUrgent() { $('jUrgentBox').style.display = $('jTime').value === '16:30' ? '' : 'none'; }
+  $('jTime').addEventListener('change', syncUrgent); syncUrgent();
+  $('addCal').addEventListener('click', addToCalendar);
+
   $('copyTitle').addEventListener('click', function () { copy($('jTitle').value); });
-  $('copyBody').addEventListener('click', function () { copy($('jBody').value); });
+  $('copyBody').addEventListener('click', function () { copy($('jBody').value); if ($('autoCal').checked) addToCalendar(); });
 
   loadMe(); applyType(); render();
   if (location.hash === '#jira') showTab('jira');

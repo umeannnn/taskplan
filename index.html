@@ -187,6 +187,12 @@
       </div>
       <textarea id="jBody" rows="26" readonly></textarea>
       <div class="row" style="margin-top:8px"><button class="primary" id="copyBody" type="button">내용 복사</button><span id="copied" class="ok"></span></div>
+      <div id="jCalBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+        <div id="jUrgentBox" style="display:none;margin-bottom:6px"><input id="jUrgentReason" type="text" placeholder="긴급배포 사유 (10자 이상, 필수)" style="width:100%"></div>
+        <div class="row"><button id="addCal" type="button">캘린더에 등록</button>
+          <label style="font-size:12.5px"><input type="checkbox" id="autoCal" checked> 내용 복사 시 자동 등록</label></div>
+        <div id="calMsg" style="font-size:12.5px;margin-top:4px"></div>
+      </div>
       <ul id="jWarn" class="warn"></ul>
     </div>
   </aside>
@@ -450,6 +456,24 @@
   $('todayBtn').addEventListener('click', function () { var t = todayStr(); view = { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; selected = t; render(); });
   ['lAvail', 'lDeploy', 'lStg2', 'lBranch'].forEach(function (id) { $(id).addEventListener('change', render); });
   $('dow').innerHTML = DOW.map(function (n) { return '<div class="dow">' + n + '</div>'; }).join('');
+
+  // Jira 탭에서 호출: 작성한 건을 캘린더에 등록
+  window.TaskplanCal = {
+    add: function (req) {
+      if (!rules.isDeployDay(req.date)) return Promise.resolve({ ok: false, msg: '배포 희망일이 배포 가능일(화·목, 공휴일 제외)이 아니라 캘린더에 등록하지 못했습니다.' });
+      if (req.date < todayStr()) return Promise.resolve({ ok: false, msg: '이미 지난 날짜라 캘린더에 등록하지 못했습니다.' });
+      if (state.requests.some(function (r) { return r.date === req.date && r.title === req.title && r.type === req.type && r.kind === req.kind; }))
+        return Promise.resolve({ ok: true, dup: true, msg: '이미 캘린더에 등록돼 있습니다.' });
+      if (req.kind === 'urgent' && (req.urgentReason || '').trim().length < 10) return Promise.resolve({ ok: false, msg: '긴급배포는 사유(10자 이상)를 입력해야 등록됩니다.' });
+      if (req.kind === 'regular' && req.type !== '비노출' && usedSlots(req.date) >= MAX_NEW_RENEWAL)
+        return Promise.resolve({ ok: false, msg: fmt(req.date) + ' 정기배포 신규·리뉴얼이 마감(' + MAX_NEW_RENEWAL + '건)되어 캘린더에 등록하지 못했습니다.' });
+      var d = R.parse(req.date); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; selected = req.date;
+      return op({ op: 'addRequest', request: req }).then(function () {
+        var added = state.requests.some(function (r) { return r.date === req.date && r.title === req.title && r.type === req.type; });
+        return added ? { ok: true, msg: fmt(req.date) + ' 캘린더에 등록했습니다.' } : { ok: false, msg: '캘린더 등록에 실패했습니다.' };
+      });
+    }
+  };
 
   buildRules();
   render();
