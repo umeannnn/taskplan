@@ -51,6 +51,7 @@
     text-overflow: ellipsis; white-space: nowrap; }
   .chip.deploy { background: var(--deploy); }
   .chip.urgent { background: #be123c; }
+  .chip.third { background: #fee2e2; color: #dc2626; font-weight: 700; }
   .chip.stg2 { background: var(--stg2); }
   .chip.branch { background: var(--branch); }
   .more { font-size: 10.5px; color: var(--sub); }
@@ -83,6 +84,15 @@
   #jiraView textarea { font-family: inherit; line-height: 1.5; }
   #jBody { font-size: 13px; }
   .ok { color: var(--ok); }
+  #plansView { display: none; padding: 8px 20px 24px; }
+  #plansView .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  #plansView .bar input[type=text] { flex: 1 1 200px; width: auto; }
+  #plansView .bar button.on { background: var(--deploy); border-color: var(--deploy); color: #fff; }
+  .pitem { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card); }
+  .pitem .t { font-weight: 600; }
+  .pitem .m { color: var(--sub); font-size: 12.5px; margin-top: 3px; }
+  .pitem .acts { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #editBar { display: none; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: #dbeafe; color: #1e3a8a; font-size: 13px; }
   #jWarn { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
 </style>
 </head>
@@ -93,6 +103,7 @@
   <nav class="tabs">
     <button id="tabCal" class="on" type="button">배포 캘린더</button>
     <button id="tabJira" type="button">Jira 기획서 작성</button>
+    <button id="tabPlans" type="button">기획서 리스트</button>
   </nav>
 </header>
 <div id="calView">
@@ -144,6 +155,7 @@
 
 <main id="jiraView" style="display:none">
   <div class="card">
+    <div id="editBar"><span id="editText"></span> <button id="newDraft" type="button">새로 작성</button></div>
     <h3>1. 시트 불러오기</h3>
     <div class="fgrid">
       <div class="wide"><label>기획 요건 시트 링크</label><input id="jLink" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
@@ -189,14 +201,27 @@
       <div class="row" style="margin-top:8px"><button class="primary" id="copyBody" type="button">내용 복사</button><span id="copied" class="ok"></span></div>
       <div id="jCalBox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
         <div id="jUrgentBox" style="display:none;margin-bottom:6px"><input id="jUrgentReason" type="text" placeholder="긴급배포 사유 (10자 이상, 필수)" style="width:100%"></div>
-        <div class="row"><button id="addCal" type="button">캘린더에 등록</button>
-          <label style="font-size:12.5px"><input type="checkbox" id="autoCal" checked> 내용 복사 시 자동 등록</label></div>
+        <div class="row"><button class="primary" id="savePlan" type="button">기획서 저장</button>
+          <label style="font-size:12.5px"><input type="checkbox" id="inCal" checked style="width:auto"> 캘린더에도 등록</label>
+          <label style="font-size:12.5px"><input type="checkbox" id="autoCal" checked style="width:auto"> 내용 복사 시 자동 저장</label></div>
+        <div class="hint">저장한 기획서는 '기획서 리스트' 탭에서 수정·삭제할 수 있습니다.</div>
         <div id="calMsg" style="font-size:12.5px;margin-top:4px"></div>
       </div>
       <ul id="jWarn" class="warn"></ul>
     </div>
   </aside>
 </main>
+
+<div id="plansView">
+  <div class="bar">
+    <button id="pvList" class="on" type="button">기획서 리스트</button>
+    <button id="pvTrash" type="button">휴지통</button>
+    <input type="text" id="pSearch" placeholder="채용관명·도메인 검색">
+    <button id="pEmpty" class="danger" type="button" style="display:none">휴지통 비우기</button>
+  </div>
+  <div class="hint" id="pHint"></div>
+  <div id="pBox"></div>
+</div>
 
 <dialog id="dlg">
   <form method="dialog" id="form">
@@ -227,6 +252,7 @@
 </dialog>
 
 <script src="rules.js"></script>
+<script src="store-core.js"></script>
 <script src="jira-core.js"></script>
 <script>
 (function () {
@@ -234,7 +260,9 @@
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var TYPE_LABEL = { regular: '정기', urgent: '긴급' };
   var LS_KEY = 'taskplan-local-v1';
-  var state = { requests: [], holidays: [], local: false };
+  var S = window.TaskplanStore;
+  var state = { requests: [], holidays: [], plans: [], trash: [], local: false };
+  var listeners = [];
   var view = (function () { var t = todayStr(); return { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; })();
   var selected = null;
   var rules = null;
@@ -264,10 +292,15 @@
     return fetch('/api/data', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); });
   }
-  function localLoad() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || { requests: [], holidays: [] }; } catch (e) { return { requests: [], holidays: [] }; } }
-  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ requests: state.requests, holidays: state.holidays })); } catch (e) {} }
+  function localLoad() { var d; try { d = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) {} d = S.normalize(d); S.purgeExpired(d, Date.now()); return d; }
+  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify(dataOf())); } catch (e) {} }
 
-  function applyData(d) { state.requests = d.requests || []; state.holidays = d.holidays || []; buildRules(); render(); }
+  function dataOf() { return { requests: state.requests, holidays: state.holidays, plans: state.plans, trash: state.trash }; }
+  function applyData(d) {
+    state.requests = d.requests || []; state.holidays = d.holidays || []; state.plans = d.plans || []; state.trash = d.trash || [];
+    buildRules(); render();
+    listeners.forEach(function (f) { try { f(); } catch (e) {} });
+  }
 
   function load() {
     api().then(function (d) { state.local = false; $('banner').style.display = 'none'; applyData(d); })
@@ -279,34 +312,42 @@
       });
   }
 
+  var ERR = {
+    slot_full: '해당 날짜 정기배포 신규·리뉴얼이 마감(2건)되어 등록할 수 없습니다. 다른 날짜를 선택해 주세요.',
+    urgent_reason_required: '긴급배포는 사유(10자 이상)를 입력해야 합니다.',
+    bad_date: '날짜를 확인해 주세요.', name_required: '채용관명을 입력해 주세요.', bad_type: '요청 구분을 선택해 주세요.',
+    title_required: '제목을 입력해 주세요.', plan_not_found: '기획서를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.',
+    trash_not_found: '휴지통에서 찾을 수 없습니다. 이미 복구되었거나 삭제되었을 수 있습니다.'
+  };
+  // 결과: { ok, savedId, notice } 또는 { ok:false, error, message }
   function op(body) {
     if (!state.local) {
-      return api(body).then(applyData).catch(function (e) {
-        if (e && e.error === 'slot_full') { alert('그 사이 다른 요청이 등록되어 해당 날짜 정기배포 신규·리뉴얼이 마감되었습니다. 다른 날짜를 선택해 주세요.'); load(); return; }
-        alert('저장 실패: ' + (e && (e.error || e.message) || '알 수 없는 오류'));
-      });
+      return api(body).then(function (d) { applyData(d); return { ok: true, savedId: d.savedId, notice: d.notice }; })
+        .catch(function (e) {
+          var code = e && e.error || 'unknown';
+          if (code === 'slot_full' || code === 'plan_not_found' || code === 'trash_not_found') load();
+          return { ok: false, error: code, message: ERR[code] || ('저장 실패: ' + (e && (e.message || e.error) || '알 수 없는 오류')) };
+        });
     }
-    if (body.op === 'addRequest') {
-      var r = body.request; r.id = Date.now().toString(36); r.createdAt = new Date().toISOString(); state.requests.push(r);
-    } else if (body.op === 'deleteRequest') {
-      state.requests = state.requests.filter(function (x) { return x.id !== body.id; });
-    } else if (body.op === 'addHoliday') {
-      state.holidays = state.holidays.filter(function (x) { return x.date !== body.holiday.date; });
-      state.holidays.push({ date: body.holiday.date, label: body.holiday.label || '휴무' });
-    } else if (body.op === 'deleteHoliday') {
-      state.holidays = state.holidays.filter(function (x) { return x.date !== body.date; });
-    }
-    localSave(); applyData({ requests: state.requests, holidays: state.holidays });
-    return Promise.resolve();
+    var data = dataOf();
+    var r = S.applyOp(data, body, Date.now());
+    if (r.error) return Promise.resolve({ ok: false, error: r.error, message: ERR[r.error] || r.error });
+    localSave(); applyData(data);
+    return Promise.resolve({ ok: true, savedId: r.savedId, notice: r.notice });
   }
+  function opAlert(body) { return op(body).then(function (r) { if (!r.ok) { alert(r.message); } return r; }); }
 
   // ---- 일정 계산 ----
   function eventsByDate() {
     var ev = {};
     function add(date, e) { if (!date) return; (ev[date] = ev[date] || []).push(e); }
+    // 같은 배포일에 등록 순서가 3번째 이후인 건은 빨간 글씨로 표시
+    var rank = {}, byDate = {};
+    state.requests.slice().sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1; })
+      .forEach(function (r) { byDate[r.date] = (byDate[r.date] || 0) + 1; rank[r.id] = byDate[r.date]; });
     state.requests.forEach(function (r) {
       var s = rules.schedule(r.date, r.kind);
-      add(s.deploy.date, { cls: r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
+      add(s.deploy.date, { cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
       add(s.stg2, { cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
       add(s.branch, { cls: 'branch', layer: 'Branch', text: '브랜치 서버 요청 · ' + r.title, req: r });
     });
@@ -360,7 +401,7 @@
       h.push('<div class="item"><span class="tag">배포 불가</span><span class="m">화·목(공휴일 제외)만 배포할 수 있습니다.</span></div>');
     }
     (ev[selected] || []).forEach(function (e) {
-      h.push('<div class="item"><div class="t"><span class="dot" style="background:var(--' + (e.cls === 'urgent' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</div>' +
+      h.push('<div class="item"><div class="t"><span class="dot" style="background:var(--' + (e.cls === 'urgent' || e.cls === 'third' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</div>' +
         '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div>' +
         (e.req.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(e.req.urgentReason) + '</div>' : '') + '</div>');
     });
@@ -384,7 +425,7 @@
         '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></div>';
     }).join('');
     Array.prototype.forEach.call($('list').querySelectorAll('[data-del]'), function (b) {
-      b.addEventListener('click', function () { if (confirm('이 배포 요청을 삭제할까요?')) op({ op: 'deleteRequest', id: b.getAttribute('data-del') }); });
+      b.addEventListener('click', function () { if (confirm('이 배포 요청을 삭제할까요?')) opAlert({ op: 'deleteRequest', id: b.getAttribute('data-del') }); });
     });
   }
 
@@ -394,7 +435,7 @@
       return '<div class="row" style="justify-content:space-between;font-size:12.5px"><span>' + esc(h.date) + ' ' + esc(h.label) + '</span><button class="danger" data-hd="' + esc(h.date) + '">삭제</button></div>';
     }).join('') : '<div class="empty">추가한 휴무일이 없습니다. (법정 공휴일은 기본 반영됨)</div>';
     Array.prototype.forEach.call($('hList').querySelectorAll('[data-hd]'), function (b) {
-      b.addEventListener('click', function () { op({ op: 'deleteHoliday', date: b.getAttribute('data-hd') }); });
+      b.addEventListener('click', function () { opAlert({ op: 'deleteHoliday', date: b.getAttribute('data-hd') }); });
     });
   }
 
@@ -440,13 +481,13 @@
     $('dlg').close();
     selected = date;
     var d = R.parse(date); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
-    op({ op: 'addRequest', request: { title: $('fTitle').value.trim(), type: $('fType').value, kind: $('fKind').value, date: date,
+    opAlert({ op: 'addRequest', request: { title: $('fTitle').value.trim(), type: $('fType').value, kind: $('fKind').value, date: date,
       requester: $('fReq').value.trim(), jira: $('fJira').value.trim(), memo: $('fMemo').value.trim(),
       urgentReason: $('fKind').value === 'urgent' ? $('fUrgent').value.trim() : '' } });
   });
   $('hAdd').addEventListener('click', function () {
     var d = $('hDate').value; if (!d) return;
-    op({ op: 'addHoliday', holiday: { date: d, label: $('hLabel').value.trim() || '휴무' } });
+    opAlert({ op: 'addHoliday', holiday: { date: d, label: $('hLabel').value.trim() || '휴무' } });
     $('hDate').value = ''; $('hLabel').value = '';
   });
 
@@ -457,22 +498,15 @@
   ['lAvail', 'lDeploy', 'lStg2', 'lBranch'].forEach(function (id) { $(id).addEventListener('change', render); });
   $('dow').innerHTML = DOW.map(function (n) { return '<div class="dow">' + n + '</div>'; }).join('');
 
-  // Jira 탭에서 호출: 작성한 건을 캘린더에 등록
+  // 다른 화면(Jira 탭, 기획서 리스트)에서 사용하는 공용 접근점
   window.TaskplanCal = {
-    add: function (req) {
-      if (!rules.isDeployDay(req.date)) return Promise.resolve({ ok: false, msg: '배포 희망일이 배포 가능일(화·목, 공휴일 제외)이 아니라 캘린더에 등록하지 못했습니다.' });
-      if (req.date < todayStr()) return Promise.resolve({ ok: false, msg: '이미 지난 날짜라 캘린더에 등록하지 못했습니다.' });
-      if (state.requests.some(function (r) { return r.date === req.date && r.title === req.title && r.type === req.type && r.kind === req.kind; }))
-        return Promise.resolve({ ok: true, dup: true, msg: '이미 캘린더에 등록돼 있습니다.' });
-      if (req.kind === 'urgent' && (req.urgentReason || '').trim().length < 10) return Promise.resolve({ ok: false, msg: '긴급배포는 사유(10자 이상)를 입력해야 등록됩니다.' });
-      if (req.kind === 'regular' && req.type !== '비노출' && usedSlots(req.date) >= MAX_NEW_RENEWAL)
-        return Promise.resolve({ ok: false, msg: fmt(req.date) + ' 정기배포 신규·리뉴얼이 마감(' + MAX_NEW_RENEWAL + '건)되어 캘린더에 등록하지 못했습니다.' });
-      var d = R.parse(req.date); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; selected = req.date;
-      return op({ op: 'addRequest', request: req }).then(function () {
-        var added = state.requests.some(function (r) { return r.date === req.date && r.title === req.title && r.type === req.type; });
-        return added ? { ok: true, msg: fmt(req.date) + ' 캘린더에 등록했습니다.' } : { ok: false, msg: '캘린더 등록에 실패했습니다.' };
-      });
-    }
+    state: state,
+    op: op,
+    subscribe: function (f) { listeners.push(f); },
+    isDeployDay: function (d) { return rules.isDeployDay(d); },
+    todayStr: todayStr,
+    fmt: fmt,
+    TRASH_DAYS: S.TRASH_DAYS
   };
 
   buildRules();
@@ -481,5 +515,6 @@
 })();
 </script>
 <script src="jira-ui.js"></script>
+<script src="plans-ui.js"></script>
 </body>
 </html>

@@ -10,12 +10,15 @@
   function showTab(which) {
     $('calView').style.display = which === 'cal' ? '' : 'none';
     $('jiraView').style.display = which === 'jira' ? '' : 'none';
+    $('plansView').style.display = which === 'plans' ? 'block' : 'none';
     $('tabCal').classList.toggle('on', which === 'cal');
     $('tabJira').classList.toggle('on', which === 'jira');
-    try { history.replaceState(null, '', which === 'jira' ? '#jira' : location.pathname + location.search); } catch (e) {}
+    $('tabPlans').classList.toggle('on', which === 'plans');
+    try { history.replaceState(null, '', which === 'cal' ? location.pathname + location.search : '#' + which); } catch (e) {}
   }
   $('tabCal').addEventListener('click', function () { showTab('cal'); });
   $('tabJira').addEventListener('click', function () { showTab('jira'); });
+  $('tabPlans').addEventListener('click', function () { showTab('plans'); });
 
   // ---- 요청자 정보 기억 (이 브라우저) ----
   function loadMe() {
@@ -97,7 +100,7 @@
       $('jMsg').innerHTML = '<span class="warn">시트 형식을 인식하지 못했습니다. 기획 요건 시트 탭 전체(Ctrl+A)를 복사했는지 확인하세요. 아래 항목은 직접 입력해도 됩니다.</span>';
       return;
     }
-    ex = parsed; dirty = false;
+    ex = parsed; dirty = false; setEditing('');
     $('jType').value = $('jPreType').value || ex.type || '';
     var tabTyped = $('jTab').value.trim();
     tabWarn = (tabTyped && ex.domain && tabTyped.toLowerCase() !== ex.domain.toLowerCase())
@@ -162,25 +165,66 @@
       document.body.removeChild(ta);
     }
   }
-  // ---- 캘린더 등록 ----
-  function addToCalendar() {
-    var msg = $('calMsg');
-    var type = $('jType').value, date = $('jDate').value, name = $('jName').value.trim();
-    if (!type || !date || !name) { msg.className = 'warn'; msg.textContent = '요청 구분·채용관명·배포 희망일이 있어야 캘린더에 등록할 수 있습니다.'; return Promise.resolve(); }
-    var kind = $('jTime').value === '16:30' ? 'urgent' : 'regular';
-    return window.TaskplanCal.add({
-      title: name, type: type, kind: kind, date: date,
-      requester: $('jReq').value.trim(), jira: '', memo: '',
-      urgentReason: kind === 'urgent' ? $('jUrgentReason').value.trim() : ''
-    }).then(function (r) { msg.className = r.ok ? 'ok' : 'warn'; msg.textContent = r.msg; });
+  // ---- 기획서 저장 (리스트 + 캘린더) ----
+  var editingId = '';
+  function setEditing(id, label) {
+    editingId = id || '';
+    $('editBar').style.display = editingId ? 'block' : 'none';
+    $('editText').textContent = editingId ? '저장된 기획서를 수정 중입니다' + (label ? ': ' + label : '') + ' (저장하면 덮어씁니다)' : '';
+  }
+  $('newDraft').addEventListener('click', function () { setEditing(''); $('calMsg').textContent = ''; });
+
+  function savePlan() {
+    var Cal = window.TaskplanCal, msg = $('calMsg');
+    function fail(t) { msg.className = 'warn'; msg.textContent = t; return Promise.resolve({ ok: false }); }
+    var type = $('jType').value, name = $('jName').value.trim(), date = $('jDate').value;
+    var kind16 = $('jTime').value === '16:30', inCal = $('inCal').checked;
+    if (!type || !name) return fail('요청 구분과 채용관명이 있어야 저장할 수 있습니다.');
+    if (inCal) {
+      if (!date) return fail('캘린더에 등록하려면 배포 희망일이 필요합니다. (캘린더 등록을 끄면 날짜 없이 저장됩니다)');
+      if (!Cal.isDeployDay(date)) return fail('배포 희망일이 배포 가능일(화·목, 공휴일 제외)이 아니라 캘린더에 등록할 수 없습니다.');
+      var cur = editingId ? Cal.state.plans.filter(function (p) { return p.id === editingId; })[0] : null;
+      if (date < Cal.todayStr() && !(cur && cur.requestId)) return fail('이미 지난 날짜는 캘린더에 새로 등록할 수 없습니다.');
+      if (kind16 && $('jUrgentReason').value.trim().length < 10) return fail('긴급배포는 사유(10자 이상)를 입력해야 합니다.');
+    }
+    var plan = {
+      id: editingId, type: type, name: name, org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(), date: date,
+      time: $('jTime').value, exposure: $('jExposure').value, planLink: $('jPlan').value.trim(), designLink: $('jDesign').value.trim(),
+      requester: $('jReq').value.trim(), team: $('jTeam').value.trim(), pc: $('jPc').value, m: $('jM').value,
+      title: $('jTitle').value, body: $('jBody').value, urgentReason: kind16 ? $('jUrgentReason').value.trim() : '', inCalendar: inCal
+    };
+    return Cal.op({ op: 'savePlan', plan: plan }).then(function (r) {
+      if (!r.ok) { msg.className = 'warn'; msg.textContent = r.message; return r; }
+      setEditing(r.savedId || editingId, name);
+      msg.className = 'ok';
+      msg.textContent = '저장했습니다.' + (inCal ? ' ' + Cal.fmt(date) + ' 캘린더에도 등록됐습니다.' : '');
+      return r;
+    });
   }
   function syncUrgent() { $('jUrgentBox').style.display = $('jTime').value === '16:30' ? '' : 'none'; }
   $('jTime').addEventListener('change', syncUrgent); syncUrgent();
-  $('addCal').addEventListener('click', addToCalendar);
+  $('savePlan').addEventListener('click', savePlan);
+
+  // 저장된 기획서를 폼으로 불러와 수정
+  window.JiraUI = {
+    edit: function (p) {
+      ex = null; dirty = true; skipped = []; tabWarn = '';
+      $('jType').value = p.type; $('jExposure').value = p.exposure || ''; $('jName').value = p.name; $('jOrg').value = p.org || '';
+      $('jDomain').value = p.domain || ''; $('jDate').value = p.date || ''; $('jTime').value = p.time || '10:30';
+      $('jPlan').value = p.planLink || ''; $('jDesign').value = p.designLink || '';
+      $('jReq').value = p.requester || ''; $('jTeam').value = p.team || '';
+      $('jPc').value = p.pc || ''; $('jM').value = p.m || ''; $('jUrgentReason').value = p.urgentReason || '';
+      $('inCal').checked = !!p.inCalendar; $('jSheet').value = ''; $('jMsg').textContent = ''; $('calMsg').textContent = '';
+      applyType(); syncUrgent(); render(); setEditing(p.id, p.name);
+      showTab('jira');
+    },
+    showTab: showTab
+  };
 
   $('copyTitle').addEventListener('click', function () { copy($('jTitle').value); });
-  $('copyBody').addEventListener('click', function () { copy($('jBody').value); if ($('autoCal').checked) addToCalendar(); });
+  $('copyBody').addEventListener('click', function () { copy($('jBody').value); if ($('autoCal').checked) savePlan(); });
 
   loadMe(); applyType(); render();
   if (location.hash === '#jira') showTab('jira');
+  if (location.hash === '#plans') showTab('plans');
 })();

@@ -1,0 +1,164 @@
+/* 데이터 변경 규칙 (서버 api/data.js 와 브라우저 임시 저장 모드가 함께 사용) */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TaskplanStore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  var TRASH_DAYS = 30;
+  var MAX_NEW_RENEWAL = 2;
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var TYPES = ['신규', '리뉴얼', '비노출'];
+  var DAY = 86400000;
+
+  function clean(v, n) { return String(v == null ? '' : v).slice(0, n); }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function normalize(d) {
+    d = d || {};
+    return { requests: d.requests || [], holidays: d.holidays || [], plans: d.plans || [], trash: d.trash || [] };
+  }
+
+  // 휴지통에 30일이 지난 항목을 제거. 변경이 있으면 true
+  function purgeExpired(data, now) {
+    var before = data.trash.length;
+    data.trash = data.trash.filter(function (t) { return now - Date.parse(t.deletedAt) < TRASH_DAYS * DAY; });
+    return data.trash.length !== before;
+  }
+
+  function slotUsed(data, date, excludeId) {
+    return data.requests.filter(function (x) {
+      return x.id !== excludeId && x.date === date && x.kind === 'regular' && x.type !== '비노출';
+    }).length;
+  }
+
+  // 요청 필드 검증. 오류 코드 또는 null
+  function checkRequest(data, r, excludeId) {
+    if (!DATE_RE.test(r.date || '')) return { error: 'bad_date', status: 400 };
+    if (['regular', 'urgent'].indexOf(r.kind) < 0) return { error: 'bad_kind', status: 400 };
+    if (TYPES.indexOf(r.type) < 0) return { error: 'bad_type', status: 400 };
+    if (!r.title) return { error: 'title_required', status: 400 };
+    if (r.kind === 'urgent' && r.urgentReason.length < 10) return { error: 'urgent_reason_required', status: 400 };
+    if (r.kind === 'regular' && r.type !== '비노출' && slotUsed(data, r.date, excludeId) >= MAX_NEW_RENEWAL) return { error: 'slot_full', status: 409 };
+    return null;
+  }
+
+  function makeRequest(r) {
+    return {
+      title: clean(r.title, 100).trim(), type: r.type, kind: r.kind, date: r.date,
+      requester: clean(r.requester, 40), jira: clean(r.jira, 40), memo: clean(r.memo, 300),
+      urgentReason: r.kind === 'urgent' ? clean(r.urgentReason, 300).trim() : ''
+    };
+  }
+
+  function cleanPlan(p) {
+    var time = p.time === '16:30' ? '16:30' : '10:30';
+    return {
+      id: p.id ? clean(p.id, 40) : '',
+      type: p.type, name: clean(p.name, 100).trim(), org: clean(p.org, 100), domain: clean(p.domain, 60),
+      date: clean(p.date, 10), time: time, exposure: clean(p.exposure, 10),
+      planLink: clean(p.planLink, 500), designLink: clean(p.designLink, 500),
+      requester: clean(p.requester, 40), team: clean(p.team, 40),
+      pc: clean(p.pc, 8000), m: clean(p.m, 8000),
+      title: clean(p.title, 300), body: clean(p.body, 20000),
+      urgentReason: clean(p.urgentReason, 300).trim(),
+      inCalendar: !!p.inCalendar
+    };
+  }
+
+  function removeRequest(data, id) {
+    var found = null;
+    data.requests = data.requests.filter(function (x) { if (x.id === id) { found = x; return false; } return true; });
+    return found;
+  }
+
+  // 변경 적용. data 를 직접 수정하고 { error, status, notice, savedId } 를 돌려준다. 오류가 나면 data 는 그대로.
+  function applyOp(data, body, now) {
+    var nowIso = new Date(now).toISOString();
+    var res = {};
+    var op = body && body.op;
+
+    if (op === 'addRequest') {
+      var item = makeRequest(body.request || {});
+      var err = checkRequest(data, item, null);
+      if (err) return err;
+      item.id = newId(); item.createdAt = nowIso;
+      data.requests.push(item);
+
+    } else if (op === 'deleteRequest') {
+      removeRequest(data, body.id);
+      data.plans.forEach(function (p) { if (p.requestId === body.id) { p.requestId = ''; p.inCalendar = false; } });
+
+    } else if (op === 'addHoliday') {
+      var h = body.holiday || {};
+      if (!DATE_RE.test(h.date || '')) return { error: 'bad_date', status: 400 };
+      data.holidays = data.holidays.filter(function (x) { return x.date !== h.date; });
+      data.holidays.push({ date: h.date, label: clean(h.label, 30) || '휴무' });
+
+    } else if (op === 'deleteHoliday') {
+      data.holidays = data.holidays.filter(function (x) { return x.date !== body.date; });
+
+    } else if (op === 'savePlan') {
+      var p = cleanPlan(body.plan || {});
+      if (TYPES.indexOf(p.type) < 0) return { error: 'bad_type', status: 400 };
+      if (!p.name) return { error: 'name_required', status: 400 };
+      if (p.date && !DATE_RE.test(p.date)) return { error: 'bad_date', status: 400 };
+      var existing = p.id ? data.plans.filter(function (x) { return x.id === p.id; })[0] : null;
+      if (p.id && !existing) return { error: 'plan_not_found', status: 404 };
+      var linked = existing && existing.requestId ? data.requests.filter(function (x) { return x.id === existing.requestId; })[0] : null;
+
+      var reqFields = null;
+      if (p.inCalendar) {
+        if (!p.date) return { error: 'bad_date', status: 400 };
+        reqFields = makeRequest({ title: p.name, type: p.type, kind: p.time === '16:30' ? 'urgent' : 'regular',
+          date: p.date, requester: p.requester, urgentReason: p.urgentReason });
+        var e2 = checkRequest(data, reqFields, linked ? linked.id : null);
+        if (e2) return e2;
+      }
+      // 검증 통과 후 반영
+      var reqId = '';
+      if (reqFields) {
+        if (linked) { Object.keys(reqFields).forEach(function (k) { linked[k] = reqFields[k]; }); reqId = linked.id; }
+        else { reqFields.id = newId(); reqFields.createdAt = nowIso; data.requests.push(reqFields); reqId = reqFields.id; }
+      } else if (linked) {
+        removeRequest(data, linked.id);
+      }
+      p.requestId = reqId;
+      p.updatedAt = nowIso;
+      if (existing) { p.createdAt = existing.createdAt; data.plans[data.plans.indexOf(existing)] = p; }
+      else { p.id = newId(); p.createdAt = nowIso; data.plans.push(p); }
+      res.savedId = p.id;
+
+    } else if (op === 'deletePlan') {
+      var plan = data.plans.filter(function (x) { return x.id === body.id; })[0];
+      if (!plan) return { error: 'plan_not_found', status: 404 };
+      data.plans = data.plans.filter(function (x) { return x.id !== body.id; });
+      var rq = plan.requestId ? removeRequest(data, plan.requestId) : null;
+      data.trash.push({ id: plan.id, plan: plan, request: rq, deletedAt: nowIso });
+
+    } else if (op === 'restorePlan') {
+      var t = data.trash.filter(function (x) { return x.id === body.id; })[0];
+      if (!t) return { error: 'trash_not_found', status: 404 };
+      data.trash = data.trash.filter(function (x) { return x.id !== body.id; });
+      var rp = t.plan; rp.requestId = '';
+      if (t.request) {
+        var rr = t.request;
+        var e3 = checkRequest(data, rr, null);
+        if (e3) { rp.inCalendar = false; res.notice = '기획서는 복구했지만 캘린더 일정은 복구하지 못했습니다. (' + (e3.error === 'slot_full' ? '해당 날짜 정기배포 신규·리뉴얼 마감' : '일정 정보 오류') + ')'; }
+        else { rr.id = newId(); data.requests.push(rr); rp.requestId = rr.id; rp.inCalendar = true; }
+      } else rp.inCalendar = false;
+      data.plans.push(rp);
+      res.savedId = rp.id;
+
+    } else if (op === 'purgePlan') {
+      data.trash = data.trash.filter(function (x) { return x.id !== body.id; });
+
+    } else if (op === 'emptyTrash') {
+      data.trash = [];
+
+    } else {
+      return { error: 'bad_op', status: 400 };
+    }
+    return res;
+  }
+
+  return { TRASH_DAYS: TRASH_DAYS, MAX_NEW_RENEWAL: MAX_NEW_RENEWAL, normalize: normalize, purgeExpired: purgeExpired, applyOp: applyOp };
+});
