@@ -78,7 +78,9 @@
     var dm = /(\d{4}|\d{2})\D+(\d{1,2})\D+(\d{1,2})/.exec(valueRight(g, findRow(g, '런칭 요청일', 20)));
     ex.date = dm ? (dm[1].length === 2 ? '20' + dm[1] : dm[1]) + '-' + pad(dm[2]) + '-' + pad(dm[3]) : '';
     ex.domain = norm(valueRight(g, findRow(g, '도메인명', 20)));
-    ex.design = valueRight(g, findRow(g, '디자인 시안', 20)).split(/\s/)[0] || '';
+    // 칸이 비어 있으면 옆 칸 라벨이 잡히므로 링크 형식만 인정
+    var dz = valueRight(g, findRow(g, '디자인 시안', 20)).split(/\s/)[0] || '';
+    ex.design = /^https?:\/\//i.test(dz) ? dz : '';
 
     ex.type = '';
     var rq = findRow(g, '요청 구분', 20);
@@ -91,11 +93,18 @@
 
     ex.exposure = ''; ex.hideAreas = [];
     var ep = findRow(g, '노출 구분', 20);
-    if (ep) pairs(g[ep.r]).forEach(function (p) {
-      if (p.label === '노출중') { if (p.checked) ex.exposure = '노출'; }
-      else if (p.label === '비노출중') { if (p.checked) ex.exposure = '비노출'; }
-      else if (p.checked) ex.hideAreas.push(p.label);
-    });
+    if (ep) {
+      // 노출 구분 행 + 바로 아래 "비노출처리 영역(빅배너/애드배너)" 행의 체크 항목
+      [ep.r, ep.r + 1].forEach(function (rr, idx) {
+        var row = g[rr] || [];
+        if (idx === 1 && !row.some(function (c) { return /^비노출처리 영역/.test(norm(c)); })) return;
+        pairs(row).forEach(function (p) {
+          if (p.label === '노출중') { if (p.checked) ex.exposure = '노출'; }
+          else if (p.label === '비노출중') { if (p.checked) ex.exposure = '비노출'; }
+          else if (p.checked) ex.hideAreas.push(p.label);
+        });
+      });
+    }
 
     // 추가설명 -> 작업내용 문구 (PC/M 표기가 있으면 해당 쪽, 없으면 공통)
     ex.pc = []; ex.m = []; ex.extra = [];
@@ -103,7 +112,7 @@
     String(ad ? valueRight(g, ad) : '').split('\n').forEach(function (line) {
       line = norm(line);
       if (!line || /^\[.*\]$/.test(line)) return; // [수정사항] 같은 머리글
-      line = line.replace(/^\d+[.)]\s*/, '');
+      line = line.replace(/^\d+[.)]\s*/, '').replace(/^[-•·]\s*/, '');
       var toPC = true, toM = true;
       if (/PC\s*\/\s*M/i.test(line)) line = line.replace(/\s*PC\s*\/\s*M\s*/i, ' ');
       else if (/(^|\s)M(\s|$)/.test(line)) { toPC = false; line = line.replace(/(^|\s)M(\s|$)/, ' '); }
@@ -168,11 +177,10 @@
   function suggest(ex, type) {
     var pc = [], m = [];
     if (type === '비노출') {
-      pc.push('노출 → 비노출');
-      pc.push('사람인 어드민 > 채용관 관리 > 채용관 구분값 비노출');
-      if (ex.hideAreas && ex.hideAreas.length) pc.push('비노출 처리 영역(하드코딩): ' + ex.hideAreas.join(', '));
-      if (ex.datalab) pc.push('Datalab 비노출');
-      return { pc: pc, m: m };
+      // 샘플 기준 고정 3줄. 시트의 비노출 처리 영역/추가설명은 제외 항목으로 안내만 한다.
+      pc = ['노출 → 비노출', '사람인 어드민 > 채용관 관리 > 채용관 구분값 비노출', 'Datalab 비노출'];
+      var rest = (ex.hideAreas || []).concat(ex.extra || []);
+      return { pc: pc, m: m, skipped: rest.filter(function (v, i) { return rest.indexOf(v) === i; }) };
     }
     var target = ex.label.target || 'PC/M';
     var labelPC = ex.label.enabled && /PC/i.test(target);

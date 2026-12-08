@@ -53,7 +53,7 @@
     var h = '<span class="ok">시트를 읽었습니다.</span> 요청 구분: ' +
       ($('jType').value ? esc($('jType').value) + (ex.type ? '' : ' (시트에 체크가 없어 직접 선택)') : '<span class="warn">시트에 체크가 없습니다. 직접 선택해 주세요.</span>') +
       ' · 도메인: ' + esc(ex.domain || '-') + '. 기획요건 시트 링크는 직접 붙여넣어 주세요.';
-    if (skipped.length) h += '<br>시트에 체크돼 있지만 작업내용에서 제외한 항목: ' + esc(skipped.join(', ')) + ' (필요하면 아래 작업내용에 직접 추가하세요)';
+    if (skipped.length) h += '<br>시트에 체크·기재돼 있지만 작업내용에 넣지 않은 항목: ' + esc(skipped.join(', ')) + ' (필요하면 아래 작업내용에 직접 추가하세요)';
     $('jMsg').innerHTML = h;
   }
 
