@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>채용관 배포 캘린더</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1f2430; --sub: #6b7280; --line: #e5e7eb;
+    --deploy: #2563eb; --stg2: #ea580c; --branch: #7c3aed; --ok: #16a34a; --hol: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161a; --card: #1d2026; --text: #e8eaee; --sub: #9aa1ad; --line: #2e333c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; font-size: 14px; }
+  header { padding: 16px 20px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header .rule { color: var(--sub); font-size: 12.5px; }
+  #banner { display: none; margin: 0 20px 8px; padding: 8px 12px; border-radius: 8px; background: #fef3c7; color: #92400e; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 8px 20px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .cal-head h2 { margin: 0 8px; font-size: 18px; min-width: 120px; text-align: center; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 8px; padding: 6px 12px; }
+  button:hover { border-color: var(--deploy); }
+  button.primary { background: var(--deploy); border-color: var(--deploy); color: #fff; }
+  button.danger { color: var(--hol); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; font-size: 12px; color: var(--sub); }
+  .legend label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .dow { text-align: center; font-size: 12px; color: var(--sub); padding: 4px 0; }
+  .dow:first-child { color: var(--hol); }
+  .cell { min-height: 108px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 2px; overflow: hidden; background: var(--card); }
+  .cell.other { opacity: .45; }
+  .cell.today { outline: 2px solid var(--deploy); }
+  .cell.sel { border-color: var(--deploy); box-shadow: 0 0 0 1px var(--deploy) inset; }
+  .cell.deployday { background: color-mix(in srgb, var(--ok) 9%, var(--card)); }
+  .cell.off { background: color-mix(in srgb, var(--hol) 7%, var(--card)); }
+  .cell .d { font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; gap: 4px; }
+  .cell .d .hl { font-weight: 400; color: var(--hol); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell .avail { font-size: 10.5px; color: var(--ok); }
+  .chip { font-size: 11px; line-height: 1.25; padding: 1px 5px; border-radius: 4px; color: #fff; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .chip.deploy { background: var(--deploy); }
+  .chip.urgent { background: #be123c; }
+  .chip.stg2 { background: var(--stg2); }
+  .chip.branch { background: var(--branch); }
+  .more { font-size: 10.5px; color: var(--sub); }
+  .side h3 { margin: 0 0 8px; font-size: 14px; }
+  .side section { margin-bottom: 16px; }
+  .side .empty { color: var(--sub); font-size: 13px; }
+  .item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+  .item .t { font-weight: 600; }
+  .item .m { color: var(--sub); font-size: 12px; margin-top: 2px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-right: 4px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  input, select, textarea { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; width: 100%; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: min(460px, 92vw); background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h2 { margin: 0 0 12px; font-size: 17px; }
+  .f { margin-bottom: 10px; }
+  .f label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 3px; }
+  .preview { background: color-mix(in srgb, var(--deploy) 8%, var(--card)); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.7; }
+  .warn { color: var(--hol); }
+</style>
+</head>
+<body>
+<header>
+  <h1>채용관 배포 캘린더</h1>
+  <span class="rule">정기배포 화·목 10:30 / 긴급배포 화·목 16:30 · stg2 요청 = 배포 전 정기배포일 · 브랜치 서버 요청 = stg2 요청 영업일 3일 전</span>
+</header>
+<div id="banner"></div>
+<main>
+  <div class="card">
+    <div class="cal-head">
+      <button id="prev">◀</button>
+      <h2 id="title"></h2>
+      <button id="next">▶</button>
+      <button id="todayBtn">오늘</button>
+      <span style="flex:1"></span>
+      <button class="primary" id="newReq">+ 배포 요청</button>
+    </div>
+    <div class="legend">
+      <label><input type="checkbox" id="lAvail" checked style="width:auto"><span class="dot" style="background:var(--ok)"></span>배포 가능일</label>
+      <label><input type="checkbox" id="lDeploy" checked style="width:auto"><span class="dot" style="background:var(--deploy)"></span>배포 요청일</label>
+      <label><input type="checkbox" id="lStg2" checked style="width:auto"><span class="dot" style="background:var(--stg2)"></span>stg2 배포 요청</label>
+      <label><input type="checkbox" id="lBranch" checked style="width:auto"><span class="dot" style="background:var(--branch)"></span>브랜치 서버 배포 요청</label>
+      <label><span class="dot" style="background:var(--hol)"></span>공휴일/휴무</label>
+    </div>
+    <div class="grid" id="dow"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <aside class="side">
+    <div class="card">
+      <section>
+        <h3 id="selTitle">날짜를 선택하세요</h3>
+        <div id="selBody" class="empty">캘린더에서 날짜를 누르면 그 날의 일정이 표시됩니다.</div>
+      </section>
+      <section>
+        <h3>배포 요청 목록</h3>
+        <div id="list"></div>
+      </section>
+      <section>
+        <h3>휴무일 추가 (사내 휴무 등)</h3>
+        <div class="row">
+          <input type="date" id="hDate" style="flex:1 1 130px">
+          <input type="text" id="hLabel" placeholder="사유" style="flex:1 1 90px">
+          <button id="hAdd">추가</button>
+        </div>
+        <div id="hList" style="margin-top:8px"></div>
+      </section>
+    </div>
+  </aside>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h2>배포 요청 등록</h2>
+    <div class="f"><label>기획명 *</label><input id="fTitle" required maxlength="100" placeholder="예) 채용관 신규 오픈 - OO기업"></div>
+    <div class="row f">
+      <div style="flex:1"><label style="font-size:12px;color:var(--sub)">구분 *</label>
+        <select id="fType"><option>신규</option><option>리뉴얼</option><option>비노출</option></select></div>
+      <div style="flex:1"><label style="font-size:12px;color:var(--sub)">배포 종류 *</label>
+        <select id="fKind"><option value="regular">정기 (10:30)</option><option value="urgent">긴급 (16:30)</option></select></div>
+    </div>
+    <div class="f"><label>배포 희망일 * (화/목만 가능)</label><input type="date" id="fDate" required></div>
+    <div class="row f">
+      <div style="flex:1"><label style="font-size:12px;color:var(--sub)">요청자</label><input id="fReq" maxlength="40"></div>
+      <div style="flex:1"><label style="font-size:12px;color:var(--sub)">Jira 이슈 키</label><input id="fJira" maxlength="40" placeholder="ABC-123"></div>
+    </div>
+    <div class="f"><label>메모</label><textarea id="fMemo" rows="2" maxlength="300"></textarea></div>
+    <div class="preview" id="preview"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button type="button" id="cancel">취소</button>
+      <button type="submit" class="primary" id="submit">등록</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="rules.js"></script>
+<script>
+(function () {
+  var R = window.TaskplanRules;
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  var TYPE_LABEL = { regular: '정기', urgent: '긴급' };
+  var LS_KEY = 'taskplan-local-v1';
+  var state = { requests: [], holidays: [], local: false };
+  var view = (function () { var t = todayStr(); return { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; })();
+  var selected = null;
+  var rules = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function todayStr() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }); }
+  function fmt(s) { var d = R.parse(s); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '(' + DOW[d.getUTCDay()] + ')'; }
+
+  function buildRules() {
+    var map = {};
+    Object.keys(R.DEFAULT_HOLIDAYS).forEach(function (k) { map[k] = R.DEFAULT_HOLIDAYS[k]; });
+    state.holidays.forEach(function (h) { map[h.date] = h.label; });
+    rules = R.makeRules(map);
+    state.holidayMap = map;
+  }
+
+  // ---- 저장소 ----
+  function api(body) {
+    return fetch('/api/data', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); });
+  }
+  function localLoad() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || { requests: [], holidays: [] }; } catch (e) { return { requests: [], holidays: [] }; } }
+  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ requests: state.requests, holidays: state.holidays })); } catch (e) {} }
+
+  function applyData(d) { state.requests = d.requests || []; state.holidays = d.holidays || []; buildRules(); render(); }
+
+  function load() {
+    api().then(function (d) { state.local = false; $('banner').style.display = 'none'; applyData(d); })
+      .catch(function (e) {
+        state.local = true;
+        $('banner').style.display = 'block';
+        $('banner').textContent = '공용 저장소가 아직 연결되지 않아, 이 브라우저에만 저장됩니다. (연결되면 팀 전체가 같은 일정을 봅니다)';
+        applyData(localLoad());
+      });
+  }
+
+  function op(body) {
+    if (!state.local) {
+      return api(body).then(applyData).catch(function (e) { alert('저장 실패: ' + (e && (e.error || e.message) || '알 수 없는 오류')); });
+    }
+    if (body.op === 'addRequest') {
+      var r = body.request; r.id = Date.now().toString(36); r.createdAt = new Date().toISOString(); state.requests.push(r);
+    } else if (body.op === 'deleteRequest') {
+      state.requests = state.requests.filter(function (x) { return x.id !== body.id; });
+    } else if (body.op === 'addHoliday') {
+      state.holidays = state.holidays.filter(function (x) { return x.date !== body.holiday.date; });
+      state.holidays.push({ date: body.holiday.date, label: body.holiday.label || '휴무' });
+    } else if (body.op === 'deleteHoliday') {
+      state.holidays = state.holidays.filter(function (x) { return x.date !== body.date; });
+    }
+    localSave(); applyData({ requests: state.requests, holidays: state.holidays });
+    return Promise.resolve();
+  }
+
+  // ---- 일정 계산 ----
+  function eventsByDate() {
+    var ev = {};
+    function add(date, e) { if (!date) return; (ev[date] = ev[date] || []).push(e); }
+    state.requests.forEach(function (r) {
+      var s = rules.schedule(r.date, r.kind);
+      add(s.deploy.date, { cls: r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
+      add(s.stg2, { cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
+      add(s.branch, { cls: 'branch', layer: 'Branch', text: '브랜치 서버 요청 · ' + r.title, req: r });
+    });
+    return ev;
+  }
+
+  // ---- 렌더 ----
+  function render() {
+    $('title').textContent = view.y + '년 ' + (view.m + 1) + '월';
+    var ev = eventsByDate();
+    var show = { Deploy: $('lDeploy').checked, Stg2: $('lStg2').checked, Branch: $('lBranch').checked };
+    var showAvail = $('lAvail').checked;
+    var today = todayStr();
+    var first = new Date(Date.UTC(view.y, view.m, 1));
+    var start = R.addDays(R.iso(first), -first.getUTCDay());
+    var html = '';
+    for (var i = 0; i < 42; i++) {
+      var d = R.addDays(start, i);
+      var inMonth = R.parse(d).getUTCMonth() === view.m;
+      var hol = rules.isHoliday(d);
+      var deployDay = rules.isDeployDay(d);
+      var cls = 'cell' + (inMonth ? '' : ' other') + (d === today ? ' today' : '') + (d === selected ? ' sel' : '') +
+        (showAvail && deployDay ? ' deployday' : '') + (hol ? ' off' : '');
+      var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
+      var chips = list.slice(0, 3).map(function (e) { return '<div class="chip ' + e.cls + '" title="' + esc(e.text) + '">' + esc(e.text) + '</div>'; }).join('');
+      if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
+      html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' +
+        (hol ? '<span class="hl">' + esc(state.holidayMap[d]) + '</span>' : '') + '</div>' +
+        (showAvail && deployDay ? '<div class="avail">● 정기 10:30 / 긴급 16:30</div>' : '') + chips + '</div>';
+    }
+    $('grid').innerHTML = html;
+    Array.prototype.forEach.call($('grid').children, function (c) {
+      c.addEventListener('click', function () { selected = c.getAttribute('data-d'); render(); });
+    });
+    renderSide(ev);
+    renderList();
+    renderHolidays();
+  }
+
+  function renderSide(ev) {
+    if (!selected) return;
+    $('selTitle').textContent = selected + ' (' + DOW[R.parse(selected).getUTCDay()] + ')';
+    var h = [];
+    if (rules.isHoliday(selected)) h.push('<div class="warn">휴무일: ' + esc(state.holidayMap[selected]) + '</div>');
+    if (rules.isDeployDay(selected)) {
+      h.push('<div class="item"><span class="tag" style="color:var(--ok)">배포 가능</span>정기 10:30 · 긴급 16:30' +
+        (selected >= todayStr() ? '<div style="margin-top:6px"><button class="primary" id="reqHere">이 날짜로 배포 요청</button></div>' : '<div class="m">지난 날짜입니다.</div>') + '</div>');
+    } else {
+      h.push('<div class="item"><span class="tag">배포 불가</span><span class="m">화·목(공휴일 제외)만 배포할 수 있습니다.</span></div>');
+    }
+    (ev[selected] || []).forEach(function (e) {
+      h.push('<div class="item"><div class="t"><span class="dot" style="background:var(--' + (e.cls === 'urgent' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</div>' +
+        '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div></div>');
+    });
+    $('selBody').className = '';
+    $('selBody').innerHTML = h.join('');
+    var b = $('reqHere'); if (b) b.addEventListener('click', function () { openDialog(selected); });
+  }
+
+  function renderList() {
+    var rs = state.requests.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    if (!rs.length) { $('list').innerHTML = '<div class="empty">등록된 배포 요청이 없습니다.</div>'; return; }
+    $('list').innerHTML = rs.map(function (r) {
+      var s = rules.schedule(r.date, r.kind);
+      return '<div class="item"><div class="t">' + esc(r.title) + '</div>' +
+        '<div class="m"><span class="tag">' + esc(r.type) + '</span><span class="tag">' + TYPE_LABEL[r.kind] + '</span>' +
+        (r.requester ? esc(r.requester) + ' · ' : '') + (r.jira ? esc(r.jira) : '') + '</div>' +
+        '<div class="m">배포 ' + fmt(s.deploy.date) + ' ' + s.deploy.time + '<br>stg2 요청 ' + (s.stg2 ? fmt(s.stg2) : '-') +
+        '<br>브랜치 서버 요청 ' + (s.branch ? fmt(s.branch) : '-') + '</div>' +
+        (r.memo ? '<div class="m">' + esc(r.memo) + '</div>' : '') +
+        '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></div>';
+    }).join('');
+    Array.prototype.forEach.call($('list').querySelectorAll('[data-del]'), function (b) {
+      b.addEventListener('click', function () { if (confirm('이 배포 요청을 삭제할까요?')) op({ op: 'deleteRequest', id: b.getAttribute('data-del') }); });
+    });
+  }
+
+  function renderHolidays() {
+    var hs = state.holidays.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    $('hList').innerHTML = hs.length ? hs.map(function (h) {
+      return '<div class="row" style="justify-content:space-between;font-size:12.5px"><span>' + esc(h.date) + ' ' + esc(h.label) + '</span><button class="danger" data-hd="' + esc(h.date) + '">삭제</button></div>';
+    }).join('') : '<div class="empty">추가한 휴무일이 없습니다. (법정 공휴일은 기본 반영됨)</div>';
+    Array.prototype.forEach.call($('hList').querySelectorAll('[data-hd]'), function (b) {
+      b.addEventListener('click', function () { op({ op: 'deleteHoliday', date: b.getAttribute('data-hd') }); });
+    });
+  }
+
+  // ---- 요청 다이얼로그 ----
+  function updatePreview() {
+    var d = $('fDate').value, k = $('fKind').value, p = $('preview'), btn = $('submit');
+    if (!d) { p.innerHTML = '배포 희망일을 선택하면 stg2·브랜치 서버 요청일이 자동 계산됩니다.'; btn.disabled = true; return; }
+    if (!rules.isDeployDay(d)) { p.innerHTML = '<span class="warn">' + fmt(d) + '은(는) 배포 가능일이 아닙니다. 화·목(공휴일 제외)을 선택하세요.</span>'; btn.disabled = true; return; }
+    var s = rules.schedule(d, k), t = todayStr();
+    function line(label, date) { return label + ' <b>' + fmt(date) + '</b>' + (date < t ? ' <span class="warn">(이미 지난 날짜)</span>' : ''); }
+    p.innerHTML = line('배포 ' + s.deploy.time + ' · ', s.deploy.date) + '<br>' + line('stg2 배포 요청 · ', s.stg2) + '<br>' + line('브랜치 서버 배포 요청 · ', s.branch);
+    btn.disabled = false;
+  }
+  function openDialog(date) {
+    $('form').reset();
+    $('fDate').value = date || '';
+    $('fDate').min = todayStr();
+    updatePreview();
+    $('dlg').showModal();
+  }
+
+  $('newReq').addEventListener('click', function () { openDialog(selected && rules.isDeployDay(selected) && selected >= todayStr() ? selected : ''); });
+  $('cancel').addEventListener('click', function () { $('dlg').close(); });
+  $('fDate').addEventListener('input', updatePreview);
+  $('fKind').addEventListener('change', updatePreview);
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var date = $('fDate').value;
+    if (!rules.isDeployDay(date)) return;
+    $('dlg').close();
+    selected = date;
+    var d = R.parse(date); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
+    op({ op: 'addRequest', request: { title: $('fTitle').value.trim(), type: $('fType').value, kind: $('fKind').value, date: date,
+      requester: $('fReq').value.trim(), jira: $('fJira').value.trim(), memo: $('fMemo').value.trim() } });
+  });
+  $('hAdd').addEventListener('click', function () {
+    var d = $('hDate').value; if (!d) return;
+    op({ op: 'addHoliday', holiday: { date: d, label: $('hLabel').value.trim() || '휴무' } });
+    $('hDate').value = ''; $('hLabel').value = '';
+  });
+
+  // ---- 네비게이션 ----
+  $('prev').addEventListener('click', function () { view.m--; if (view.m < 0) { view.m = 11; view.y--; } render(); });
+  $('next').addEventListener('click', function () { view.m++; if (view.m > 11) { view.m = 0; view.y++; } render(); });
+  $('todayBtn').addEventListener('click', function () { var t = todayStr(); view = { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; selected = t; render(); });
+  ['lAvail', 'lDeploy', 'lStg2', 'lBranch'].forEach(function (id) { $(id).addEventListener('change', render); });
+  $('dow').innerHTML = DOW.map(function (n) { return '<div class="dow">' + n + '</div>'; }).join('');
+
+  buildRules();
+  render();
+  load();
+})();
+</script>
+</body>
+</html>

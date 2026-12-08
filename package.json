@@ -1,0 +1,9 @@
+{
+  "name": "taskplan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "채용관 배포 일정 캘린더",
+  "dependencies": {
+    "@vercel/blob": "^1.0.0"
+  }
+}
