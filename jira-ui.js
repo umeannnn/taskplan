@@ -39,7 +39,7 @@
     $('jPcLabel').textContent = t === '비노출' ? '작업내용 (한 줄 = 항목 하나)' : '작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)';
   }
 
-  var skipped = [], tabWarn = '';
+  var skipped = [], tabWarn = '', inferred = '';
   function suggestWork() {
     if (!ex || dirty) return;
     var t = $('jType').value;
@@ -54,8 +54,8 @@
   function renderMsg() {
     if (!ex) return;
     var h = '<span class="ok">시트를 읽었습니다.</span> 요청 구분: ' +
-      ($('jType').value ? esc($('jType').value) + (ex.type ? '' : ' (시트에 체크가 없어 직접 선택)') : '<span class="warn">시트에 체크가 없습니다. 직접 선택해 주세요.</span>') +
-      ' · 도메인: ' + esc(ex.domain || '-') + '. 기획요건 시트 링크는 직접 붙여넣어 주세요.';
+      ($('jType').value ? esc($('jType').value) + (ex.type ? '' : inferred && $('jType').value === inferred ? ' (시트에 체크가 없어 추가설명 기준으로 추정 — 맞는지 확인하세요)' : ' (시트에 체크가 없어 직접 선택)') : '<span class="warn">시트에 체크가 없습니다. 직접 선택해 주세요.</span>') +
+      ' · 도메인: ' + esc(ex.domain || '-') + '. 기획요건 링크는 위 "시트 링크" 칸의 주소가 들어갑니다 (붙여넣기만 했다면 그 칸에 링크를 넣어 주세요).';
     if (tabWarn) h += '<br><span class="warn">' + esc(tabWarn) + '</span>';
     if (skipped.length) h += '<br>시트에 체크·기재돼 있지만 작업내용에 넣지 않은 항목: ' + esc(skipped.join(', ')) + ' (필요하면 아래 작업내용에 직접 추가하세요)';
     $('jMsg').innerHTML = h;
@@ -101,7 +101,15 @@
       return;
     }
     ex = parsed; dirty = false; setEditing('');
-    $('jType').value = $('jPreType').value || ex.type || '';
+    // 요청 구분 체크가 없으면 추가설명의 "비노출 요청"/"리뉴얼"/"신규 요청" 문구로 추정
+    inferred = '';
+    if (!$('jPreType').value && !ex.type) {
+      var ext = (ex.extra || []).join(' ');
+      if (/비노출\s*요청/.test(ext)) inferred = '비노출';
+      else if (/리뉴얼\s*요청/.test(ext)) inferred = '리뉴얼';
+      else if (/신규\s*요청/.test(ext)) inferred = '신규';
+    }
+    $('jType').value = $('jPreType').value || ex.type || inferred || '';
     var tabTyped = $('jTab').value.trim();
     tabWarn = (tabTyped && ex.domain && tabTyped.toLowerCase() !== ex.domain.toLowerCase())
       ? '입력한 탭 이름(' + tabTyped + ')과 시트의 도메인명(' + ex.domain + ')이 다릅니다. 다른 탭을 읽었을 수 있으니 확인하세요.' : '';
