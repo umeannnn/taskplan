@@ -36,11 +36,25 @@
     $('jPcLabel').textContent = t === '비노출' ? '작업내용 (한 줄 = 항목 하나)' : '작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)';
   }
 
+  var skipped = [];
   function suggestWork() {
     if (!ex || dirty) return;
-    var s = C.suggest(ex, $('jType').value);
+    var t = $('jType').value;
+    if (!t) { skipped = []; return; }
+    var s = C.suggest(ex, t);
     $('jPc').value = s.pc.join('\n');
     $('jM').value = s.m.join('\n');
+    skipped = s.skipped || [];
+  }
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function renderMsg() {
+    if (!ex) return;
+    var h = '<span class="ok">시트를 읽었습니다.</span> 요청 구분: ' +
+      ($('jType').value ? esc($('jType').value) + (ex.type ? '' : ' (시트에 체크가 없어 직접 선택)') : '<span class="warn">시트에 체크가 없습니다. 직접 선택해 주세요.</span>') +
+      ' · 도메인: ' + esc(ex.domain || '-') + '. 기획요건 시트 링크는 직접 붙여넣어 주세요.';
+    if (skipped.length) h += '<br>시트에 체크돼 있지만 작업내용에서 제외한 항목: ' + esc(skipped.join(', ')) + ' (필요하면 아래 작업내용에 직접 추가하세요)';
+    $('jMsg').innerHTML = h;
   }
 
   function lines(id) { return $(id).value.split('\n'); }
@@ -48,6 +62,11 @@
   function render() {
     var type = $('jType').value;
     var time = $('jTime').value;
+    if (!type) {
+      $('jTitle').value = ''; $('jBody').value = '';
+      $('jWarn').innerHTML = '<li>요청 구분(신규/리뉴얼/비노출)을 선택하면 제목과 내용이 만들어집니다.</li>';
+      return;
+    }
     var r = C.build({
       type: type, name: $('jName').value.trim(), org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(),
       dateText: C.formatDate($('jDate').value), time: time, exposure: $('jExposure').value,
@@ -78,16 +97,14 @@
       return;
     }
     ex = parsed; dirty = false;
-    if (ex.type) $('jType').value = ex.type;
+    $('jType').value = ex.type || '';
     $('jName').value = ex.name; $('jOrg').value = ex.org; $('jDomain').value = ex.domain;
     $('jDate').value = ex.date; $('jExposure').value = ex.exposure; $('jDesign').value = ex.design;
-    applyType(); suggestWork(); render();
-    $('jMsg').innerHTML = '<span class="ok">시트를 읽었습니다.</span> 요청 구분: ' + (ex.type || '시트에 체크 없음 (직접 선택)') +
-      ' · 도메인: ' + (ex.domain || '-') + '. 기획요건 시트 링크는 직접 붙여넣어 주세요.';
+    applyType(); suggestWork(); render(); renderMsg();
   }
 
   $('jSheet').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(analyze, 250); });
-  $('jType').addEventListener('change', function () { applyType(); suggestWork(); render(); });
+  $('jType').addEventListener('change', function () { applyType(); suggestWork(); render(); renderMsg(); });
   ['jExposure', 'jName', 'jOrg', 'jDomain', 'jDate', 'jTime', 'jPlan', 'jDesign'].forEach(function (id) {
     $(id).addEventListener('input', render); $(id).addEventListener('change', render);
   });

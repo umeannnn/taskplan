@@ -74,8 +74,9 @@
     var ex = {};
     ex.name = norm(valueRight(g, findRow(g, '채용관명', 20)));
     ex.org = norm(valueRight(g, findRow(g, '기관명', 20)));
-    var dm = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(valueRight(g, findRow(g, '런칭 요청일', 20)));
-    ex.date = dm ? dm[1] + '-' + pad(dm[2]) + '-' + pad(dm[3]) : '';
+    // 2026-10-27 / 26-10-20 / 2026. 10. 27 모두 허용 (두 자리 연도는 20xx)
+    var dm = /(\d{4}|\d{2})\D+(\d{1,2})\D+(\d{1,2})/.exec(valueRight(g, findRow(g, '런칭 요청일', 20)));
+    ex.date = dm ? (dm[1].length === 2 ? '20' + dm[1] : dm[1]) + '-' + pad(dm[2]) + '-' + pad(dm[3]) : '';
     ex.domain = norm(valueRight(g, findRow(g, '도메인명', 20)));
     ex.design = valueRight(g, findRow(g, '디자인 시안', 20)).split(/\s/)[0] || '';
 
@@ -178,14 +179,20 @@
     var labelM = ex.label.enabled && /M/.test(target.replace(/PC/gi, ''));
     var labelNested = ['신규 오픈했어요 라벨', '  모바일은 채용관명 우측 상단에 빨간색 점', '  채용관명 메뉴 펼쳤을 때 new'];
     if (type === '신규') {
-      var base = ['채용관 페이지 신규 구축 및 인입경로'].concat(ex.sections || []).concat(ex.extra || []);
+      // 페이지 구성 항목만 작업내용에 넣고, 기본값/부가 항목은 제외 목록으로 알려준다
+      var PAGE = [/^상단이미지/, /이 공고 놓치지/, /^진행중 채용공고/, /^참여기업 소개/, /^사업소개 영역/, /참여기업 신청서/, /채용관 랜딩 레이어/];
+      var picked = [], skipped = [];
+      (ex.sections || []).forEach(function (s) {
+        (PAGE.some(function (re) { return re.test(s); }) ? picked : skipped).push(s);
+      });
+      var base = ['채용관 페이지 신규 구축 및 인입경로'].concat(picked).concat(ex.extra || []);
       if (ex.mgmt.list) base.push('채용관 홈 배너 및 문구');
       if (ex.mgmt.stats) base.push('통계입력 페이지');
       pc = base.slice(); m = base.slice();
       if (labelPC) pc.push('신규 오픈했어요 라벨');
       if (labelM) m.push('신규 오픈했어요 라벨 (빨간색 점 & 펼쳤을 때 new)');
       if (ex.mgmt.banners) { pc.push('각종 배너 제작'); m.push('각종 배너 제작'); }
-      return { pc: pc, m: m };
+      return { pc: pc, m: m, skipped: skipped };
     }
     // 리뉴얼
     pc = (ex.pc || []).slice(); m = (ex.m || []).slice();
