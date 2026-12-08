@@ -29,14 +29,20 @@
   function saveMe() { try { localStorage.setItem(LS_ME, JSON.stringify({ requester: $('jReq').value, team: $('jTeam').value })); } catch (e) {} }
 
   // ---- 구분에 따른 화면 구성 ----
+  // 비노출 작업내용은 항상 고정 (입력·시트 내용과 무관)
+  var FIXED_HIDE = ['노출 → 비노출', '사람인 어드민 > 채용관 관리 > 채용관 구분값 비노출', 'Datalab 비노출'];
   function applyType() {
     var t = $('jType').value;
+    $('jPc').readOnly = t === '비노출';
+    if (t === '비노출') $('jPc').value = FIXED_HIDE.join('\n');
+    else if ($('jPc').dataset.fixed === '1') { $('jPc').value = ''; dirty = false; }
+    $('jPc').dataset.fixed = t === '비노출' ? '1' : '';
     $('jOrgBox').style.display = t === '신규' ? '' : 'none';
     $('jMBox').style.display = t === '비노출' ? 'none' : '';
     $('jDesignBox').style.display = t === '비노출' ? 'none' : '';
     $('jDesignLabel').textContent = t === '신규' ? '디자인 링크' : '피그마 링크';
     $('jPlanLabel').textContent = (t === '비노출' ? '기획서' : '기획요건') + ' 시트 링크 (해당 탭 주소)';
-    $('jPcLabel').textContent = t === '비노출' ? '작업내용 (한 줄 = 항목 하나)' : '작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)';
+    $('jPcLabel').textContent = t === '비노출' ? '작업내용 (비노출은 고정 문구라 수정할 수 없습니다)' : '작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)';
   }
 
   var skipped = [], tabWarn = '', inferred = '';
@@ -81,7 +87,7 @@
       dateText: C.formatDate($('jDate').value), time: time, exposure: $('jExposure').value,
       planLink: planLinkValue(), designLink: $('jDesign').value.trim(),
       requester: $('jReq').value.trim(), team: $('jTeam').value.trim(),
-      pcLines: lines('jPc'), mLines: lines('jM')
+      pcLines: type === '비노출' ? FIXED_HIDE : lines('jPc'), mLines: type === '비노출' ? [] : lines('jM')
     });
     $('jTitle').value = r.title;
     $('jBody').value = r.body;
@@ -239,6 +245,7 @@
       $('jReq').value = p.requester || ''; $('jTeam').value = p.team || '';
       $('jPc').value = p.pc || ''; $('jM').value = p.m || ''; $('jUrgentReason').value = p.urgentReason || '';
       $('inCal').checked = !!p.inCalendar; $('jSheet').value = ''; $('jMsg').textContent = ''; $('calMsg').textContent = '';
+      $('jPc').dataset.fixed = '';
       applyType(); syncUrgent(); render(); setEditing(p.id, p.name);
       showTab('jira');
     },
