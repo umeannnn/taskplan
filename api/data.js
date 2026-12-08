@@ -61,6 +61,11 @@ module.exports = async function handler(req, res) {
         createdAt: new Date().toISOString(),
       };
       if (!item.title) return res.status(400).json({ error: 'title_required' });
+      // 정기배포일 신규+리뉴얼 합산 최대 2건 (비노출/긴급은 제외)
+      if (item.kind === 'regular' && item.type !== '비노출') {
+        const used = data.requests.filter((x) => x.date === item.date && x.kind === 'regular' && x.type !== '비노출').length;
+        if (used >= 2) return res.status(409).json({ error: 'slot_full' });
+      }
       data.requests.push(item);
     } else if (body.op === 'deleteRequest') {
       data.requests = data.requests.filter((x) => x.id !== body.id);
