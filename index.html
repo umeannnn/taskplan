@@ -151,7 +151,7 @@
       <button class="primary" id="newReq">+ 배포 요청</button>
     </div>
     <div class="legend">
-      <label><input type="checkbox" id="lAvail" checked style="width:auto"><span class="dot" style="background:var(--ok)"></span>배포 가능일</label>
+      <label style="cursor:default"><span class="dot" style="background:var(--ok)"></span>배포 가능일</label>
       <label><input type="checkbox" id="lDeploy" checked style="width:auto"><span class="dot" style="background:var(--deploy)"></span>배포 요청일</label>
       <label><input type="checkbox" id="lStg2" checked style="width:auto"><span class="dot" style="background:var(--stg2)"></span>stg2 배포 요청</label>
       <label><input type="checkbox" id="lBranch" checked style="width:auto"><span class="dot" style="background:var(--branch)"></span>브랜치 서버 배포 요청</label>
@@ -394,7 +394,7 @@
     $('title').textContent = view.y + '년 ' + (view.m + 1) + '월';
     var ev = eventsByDate();
     var show = { Deploy: $('lDeploy').checked, Stg2: $('lStg2').checked, Branch: $('lBranch').checked };
-    var showAvail = $('lAvail').checked;
+    var showAvail = true; // 배포 가능일 표시는 항상 기본 적용
     var today = todayStr();
     var first = new Date(Date.UTC(view.y, view.m, 1));
     var start = R.addDays(R.iso(first), -first.getUTCDay());
@@ -599,7 +599,7 @@
   $('prev').addEventListener('click', function () { view.m--; if (view.m < 0) { view.m = 11; view.y--; } render(); });
   $('next').addEventListener('click', function () { view.m++; if (view.m > 11) { view.m = 0; view.y++; } render(); });
   $('todayBtn').addEventListener('click', function () { var t = todayStr(); view = { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; selected = t; render(); });
-  ['lAvail', 'lDeploy', 'lStg2', 'lBranch'].forEach(function (id) { $(id).addEventListener('change', render); });
+  ['lDeploy', 'lStg2', 'lBranch'].forEach(function (id) { $(id).addEventListener('change', render); });
   $('dow').innerHTML = DOW.map(function (n) { return '<div class="dow">' + n + '</div>'; }).join('');
 
   // 다른 화면(Jira 탭, 기획서 리스트)에서 사용하는 공용 접근점
