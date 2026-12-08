@@ -36,7 +36,7 @@
     $('jPcLabel').textContent = t === '비노출' ? '작업내용 (한 줄 = 항목 하나)' : '작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)';
   }
 
-  var skipped = [];
+  var skipped = [], tabWarn = '';
   function suggestWork() {
     if (!ex || dirty) return;
     var t = $('jType').value;
@@ -53,6 +53,7 @@
     var h = '<span class="ok">시트를 읽었습니다.</span> 요청 구분: ' +
       ($('jType').value ? esc($('jType').value) + (ex.type ? '' : ' (시트에 체크가 없어 직접 선택)') : '<span class="warn">시트에 체크가 없습니다. 직접 선택해 주세요.</span>') +
       ' · 도메인: ' + esc(ex.domain || '-') + '. 기획요건 시트 링크는 직접 붙여넣어 주세요.';
+    if (tabWarn) h += '<br><span class="warn">' + esc(tabWarn) + '</span>';
     if (skipped.length) h += '<br>시트에 체크·기재돼 있지만 작업내용에 넣지 않은 항목: ' + esc(skipped.join(', ')) + ' (필요하면 아래 작업내용에 직접 추가하세요)';
     $('jMsg').innerHTML = h;
   }
@@ -97,11 +98,49 @@
       return;
     }
     ex = parsed; dirty = false;
-    $('jType').value = ex.type || '';
+    $('jType').value = $('jPreType').value || ex.type || '';
+    var tabTyped = $('jTab').value.trim();
+    tabWarn = (tabTyped && ex.domain && tabTyped.toLowerCase() !== ex.domain.toLowerCase())
+      ? '입력한 탭 이름(' + tabTyped + ')과 시트의 도메인명(' + ex.domain + ')이 다릅니다. 다른 탭을 읽었을 수 있으니 확인하세요.' : '';
     $('jName').value = ex.name; $('jOrg').value = ex.org; $('jDomain').value = ex.domain;
     $('jDate').value = ex.date; $('jExposure').value = ex.exposure; $('jDesign').value = ex.design;
     applyType(); suggestWork(); render(); renderMsg();
   }
+
+  // ---- 링크 + 탭 이름으로 불러오기 ----
+  var LS_LINK = 'taskplan-jira-link-v1';
+  function showLoadError(html) { $('jMsg').innerHTML = '<span class="warn">' + html + '</span>'; }
+  function loadSheet() {
+    var link = $('jLink').value.trim(), tab = $('jTab').value.trim();
+    var idm = /\/d\/([A-Za-z0-9_-]{20,100})/.exec(link);
+    var gidm = /[#&?]gid=(\d+)/.exec(link);
+    if (!idm) { showLoadError('시트 링크를 확인해 주세요. (https://docs.google.com/spreadsheets/d/... 형식)'); return; }
+    if (!tab && !gidm) { showLoadError('시트 탭 이름(도메인)을 입력하거나, 탭 주소(gid 포함)를 링크로 붙여넣어 주세요.'); return; }
+    try { localStorage.setItem(LS_LINK, link.replace(/[#&?]gid=\d+/, '')); } catch (e) {}
+    var btn = $('jLoad'); btn.disabled = true; btn.textContent = '불러오는 중...';
+    $('jMsg').textContent = '';
+    fetch('/api/sheet?id=' + encodeURIComponent(idm[1]) + (tab ? '&tab=' + encodeURIComponent(tab) : '&gid=' + gidm[1]))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.csv) {
+          $('jSheet').value = j.csv;
+          analyze();
+          if (ex) $('jPlan').value = link;
+          render();
+          return;
+        }
+        if (j.error === 'not_public') {
+          showLoadError('이 시트는 로그인 없이는 읽을 수 없습니다. 시트 공유 설정을 "링크가 있는 모든 사용자 - 보기"로 바꾸거나, 아래 \'직접 붙여넣기\'를 사용하세요.');
+          $('jPasteBox').open = true;
+        } else if (j.error === 'too_large') showLoadError('시트가 너무 큽니다. 직접 붙여넣기를 사용하세요.');
+        else showLoadError('시트를 불러오지 못했습니다. 링크와 탭 이름을 확인하거나 직접 붙여넣기를 사용하세요.');
+      })
+      .catch(function () { showLoadError('시트를 불러오지 못했습니다. 잠시 후 다시 시도하거나 직접 붙여넣기를 사용하세요.'); })
+      .then(function () { btn.disabled = false; btn.textContent = '시트 불러와서 작성'; });
+  }
+  $('jLoad').addEventListener('click', loadSheet);
+  $('jTab').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadSheet(); });
+  try { var savedLink = localStorage.getItem(LS_LINK); if (savedLink) $('jLink').value = savedLink; } catch (e) {}
 
   $('jSheet').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(analyze, 250); });
   $('jType').addEventListener('change', function () { applyType(); suggestWork(); render(); renderMsg(); });
