@@ -37,10 +37,12 @@
     }
     return null;
   }
-  function valueRight(g, pos) {
+  // 시트 양식에 기본으로 적혀 있는 안내 문구 (작성자가 쓴 내용이 아님)
+  var BOILERPLATE = /유[튜뷰]브 영상\s*추가시|단축링크 첨부 불가|기존과 바뀔 조건에 대해 상세히|참고사항이 있다면 기재|별도 작성 필요|비노출 요청시 통합검색 키워드/;
+  function valueRight(g, pos, maxCol) {
     if (!pos) return '';
     var row = g[pos.r] || [];
-    for (var c = pos.c + 1; c < row.length; c++) {
+    for (var c = pos.c + 1; c < row.length && (maxCol == null || c < maxCol); c++) {
       if (String(row[c]).trim() !== '') return String(row[c]).trim();
     }
     return '';
@@ -109,9 +111,10 @@
     // 추가설명 -> 작업내용 문구 (PC/M 표기가 있으면 해당 쪽, 없으면 공통)
     ex.pc = []; ex.m = []; ex.extra = [];
     var ad = findRow(g, '추가설명', 20);
-    String(ad ? valueRight(g, ad) : '').split('\n').forEach(function (line) {
+    String(ad ? valueRight(g, ad, 30) : '').split('\n').forEach(function (line) {
       line = norm(line);
       if (!line || /^\[.*\]$/.test(line)) return; // [수정사항] 같은 머리글
+      if (BOILERPLATE.test(line)) return; // 시트 양식에 원래 적혀 있는 안내 문구
       line = line.replace(/^\d+[.)]\s*/, '').replace(/^[-•·]\s*/, '');
       var toPC = true, toM = true;
       if (/PC\s*\/\s*M/i.test(line)) line = line.replace(/\s*PC\s*\/\s*M\s*/i, ' ');
