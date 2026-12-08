@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>채용관 배포 캘린더</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/icon-180.png">
@@ -14,6 +14,17 @@
     --deploy: #2563eb; --stg2: #ea580c; --branch: #7c3aed; --ok: #16a34a; --hol: #dc2626;
   }
   * { box-sizing: border-box; }
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+  @media (max-width: 900px) { input, select, textarea { font-size: 16px; } }
+  .chip[draggable=true] { cursor: grab; }
+  .cell.dropok { outline: 2px dashed var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--card)); }
+  .cell.dropno { outline: 2px dashed var(--hol); cursor: not-allowed; }
+  .side h3.fold { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+  .side h3.fold::before { content: '▾'; color: var(--sub); font-size: 12px; }
+  .side section.closed h3.fold::before { content: '▸'; }
+  .side section.closed > :not(h3) { display: none; }
+  main.nopanel { grid-template-columns: 1fr; }
+  main.nopanel .side { display: none; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; font-size: 14px; }
   header { padding: 16px 20px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
@@ -131,6 +142,7 @@
       <button id="next">▶</button>
       <button id="todayBtn">오늘</button>
       <span style="flex:1"></span>
+      <button id="panelBtn" type="button">리스트 접기 ▸</button>
       <button class="primary" id="newReq">+ 배포 요청</button>
     </div>
     <div class="legend">
@@ -147,15 +159,15 @@
   <aside class="side">
     <div class="card">
       <section>
-        <h3 id="selTitle">날짜를 선택하세요</h3>
+        <h3 class="fold" id="selTitle">날짜를 선택하세요</h3>
         <div id="selBody" class="empty">캘린더에서 날짜를 누르면 그 날의 일정이 표시됩니다.</div>
       </section>
       <section>
-        <h3>배포 요청 목록</h3>
+        <h3 class="fold">배포 요청 목록</h3>
         <div id="list"></div>
       </section>
       <section>
-        <h3>휴무일 추가 (사내 휴무 등)</h3>
+        <h3 class="fold">휴무일 추가 (사내 휴무 등)</h3>
         <div class="row">
           <input type="date" id="hDate" style="flex:1 1 130px">
           <input type="text" id="hLabel" placeholder="사유" style="flex:1 1 90px">
@@ -391,7 +403,7 @@
         (showAvail && deployDay ? ' deployday' : '') + (hol ? ' off' : '');
       var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
       var chips = list.slice(0, 3).map(function (e) { var dn = isDone(e);
-        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '" title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + esc(e.text) + '</div>'; }).join('');
+        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + (e.step === 'deploy' ? ' draggable="true" data-req="' + esc(e.req.id) + '"' : '') + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + esc(e.text) + '</div>'; }).join('');
       if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
       html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' +
         (hol ? '<span class="hl">' + esc(state.holidayMap[d]) + '</span>' : '') + '</div>' +
@@ -518,6 +530,60 @@
     opAlert({ op: 'addHoliday', holiday: { date: d, label: $('hLabel').value.trim() || '휴무' } });
     $('hDate').value = ''; $('hLabel').value = '';
   });
+
+  // ---- 일정 드래그로 배포일 변경 ----
+  var dragId = null;
+  function moveCheck(id, date) {
+    var r = state.requests.filter(function (x) { return x.id === id; })[0];
+    if (!r) return '일정을 찾을 수 없습니다.';
+    if (r.date === date) return '';
+    if (!rules.isDeployDay(date)) return '배포 가능일(화·목, 공휴일 제외)이 아니라 옮길 수 없습니다.';
+    if (date < todayStr()) return '이미 지난 날짜로는 옮길 수 없습니다.';
+    if (r.kind === 'regular' && r.type !== '비노출' && usedSlots(date) >= MAX_NEW_RENEWAL) return fmt(date) + ' 정기배포 신규·리뉴얼이 마감(' + MAX_NEW_RENEWAL + '건)되어 옮길 수 없습니다.';
+    return '';
+  }
+  function clearDrop() { Array.prototype.forEach.call($('grid').querySelectorAll('.dropok,.dropno'), function (c) { c.classList.remove('dropok', 'dropno'); }); }
+  $('grid').addEventListener('dragstart', function (e) {
+    var c = e.target.closest && e.target.closest('.chip[data-req]'); if (!c) return;
+    dragId = c.getAttribute('data-req');
+    try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) {}
+  });
+  $('grid').addEventListener('dragover', function (e) {
+    var cell = e.target.closest && e.target.closest('.cell'); if (!cell || !dragId) return;
+    var err = moveCheck(dragId, cell.getAttribute('data-d'));
+    clearDrop(); cell.classList.add(err ? 'dropno' : 'dropok');
+    if (!err) e.preventDefault();
+  });
+  $('grid').addEventListener('dragend', function () { dragId = null; clearDrop(); });
+  $('grid').addEventListener('drop', function (e) {
+    var cell = e.target.closest && e.target.closest('.cell'); if (!cell || !dragId) return;
+    e.preventDefault();
+    var id = dragId, date = cell.getAttribute('data-d'); dragId = null; clearDrop();
+    var err = moveCheck(id, date);
+    if (err) { alert(err); return; }
+    var r = state.requests.filter(function (x) { return x.id === id; })[0];
+    if (!r || r.date === date) return;
+    selected = date;
+    opAlert({ op: 'moveRequest', id: id, date: date });
+  });
+
+  // ---- 오른쪽 리스트 접기 ----
+  var LS_FOLD = 'taskplan-fold-v1';
+  function foldState() { try { return JSON.parse(localStorage.getItem(LS_FOLD)) || {}; } catch (e) { return {}; } }
+  function saveFold(o) { try { localStorage.setItem(LS_FOLD, JSON.stringify(o)); } catch (e) {} }
+  function applyFold() {
+    var f = foldState();
+    Array.prototype.forEach.call(document.querySelectorAll('.side section'), function (sec, i) { sec.classList.toggle('closed', !!f['s' + i]); });
+    var main = document.querySelector('#calView main'); main.classList.toggle('nopanel', !!f.panel);
+    $('panelBtn').textContent = f.panel ? '◂ 리스트 펼치기' : '리스트 접기 ▸';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.side section'), function (sec, i) {
+    sec.querySelector('h3.fold').addEventListener('click', function () {
+      var f = foldState(); f['s' + i] = !f['s' + i]; saveFold(f); applyFold();
+    });
+  });
+  $('panelBtn').addEventListener('click', function () { var f = foldState(); f.panel = !f.panel; saveFold(f); applyFold(); });
+  applyFold();
 
   // ---- 네비게이션 ----
   $('prev').addEventListener('click', function () { view.m--; if (view.m < 0) { view.m = 11; view.y--; } render(); });

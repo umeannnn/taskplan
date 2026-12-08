@@ -64,6 +64,16 @@
     };
   }
 
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  function koDate(iso) {
+    var d = new Date(iso + 'T00:00:00Z');
+    return (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일(' + DOW[d.getUTCDay()] + ')';
+  }
+  // 저장된 기획서 내용의 배포 희망일 줄을 새 날짜로 교체
+  function replaceDateInBody(body, iso, time) {
+    return String(body || '').replace(/(\*\s*(?:희망 배포일|배포 희망일)\s*:\s*)[^\n]*/, function (m, pre) { return pre + koDate(iso) + (time ? ' ' + time : ''); });
+  }
+
   function removeRequest(data, id) {
     var found = null;
     data.requests = data.requests.filter(function (x) { if (x.id === id) { found = x; return false; } return true; });
@@ -90,6 +100,23 @@
       if (['deploy', 'stg2', 'branch'].indexOf(body.step) < 0) return { error: 'bad_step', status: 400 };
       rq0.done = rq0.done || {};
       if (body.done) rq0.done[body.step] = nowIso; else delete rq0.done[body.step];
+
+    } else if (op === 'moveRequest') {
+      // 일정 드래그로 배포일 변경 (연결된 기획서 날짜도 함께 수정)
+      var mv = data.requests.filter(function (x) { return x.id === body.id; })[0];
+      if (!mv) return { error: 'request_not_found', status: 404 };
+      if (!DATE_RE.test(body.date || '')) return { error: 'bad_date', status: 400 };
+      var wd = new Date(body.date + 'T00:00:00Z').getUTCDay();
+      if (wd !== 2 && wd !== 4) return { error: 'not_deploy_day', status: 400 };
+      var e4 = checkRequest(data, Object.assign({}, mv, { date: body.date }), mv.id);
+      if (e4) return e4;
+      if (mv.date !== body.date) {
+        mv.date = body.date; delete mv.done;
+        data.plans.forEach(function (p) {
+          if (p.requestId !== mv.id) return;
+          p.date = body.date; p.body = replaceDateInBody(p.body, body.date, p.time); p.updatedAt = nowIso;
+        });
+      }
 
     } else if (op === 'deleteRequest') {
       removeRequest(data, body.id);
