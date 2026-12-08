@@ -61,6 +61,11 @@
     $('jMsg').innerHTML = h;
   }
 
+  // 기획요건 링크: http(s) 주소일 때만 사용 (엉뚱한 텍스트가 들어가지 않도록)
+  function planLinkValue() {
+    var v = ($('jPlan').value || $('jLink').value || '').trim();
+    return /^https?:\/\/\S+$/.test(v) ? v : '';
+  }
   function lines(id) { return $(id).value.split('\n'); }
 
   function render() {
@@ -74,7 +79,7 @@
     var r = C.build({
       type: type, name: $('jName').value.trim(), org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(),
       dateText: C.formatDate($('jDate').value), time: time, exposure: $('jExposure').value,
-      planLink: ($('jPlan').value || $('jLink').value).trim(), designLink: $('jDesign').value.trim(),
+      planLink: planLinkValue(), designLink: $('jDesign').value.trim(),
       requester: $('jReq').value.trim(), team: $('jTeam').value.trim(),
       pcLines: lines('jPc'), mLines: lines('jM')
     });
@@ -152,6 +157,16 @@
   $('jLoad').addEventListener('click', loadSheet);
   $('jTab').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadSheet(); });
   try { var savedLink = localStorage.getItem(LS_LINK); if (savedLink) $('jLink').value = savedLink; } catch (e) {}
+  // 링크 칸에 시트 내용을 통째로 붙여넣은 경우 → 붙여넣기 칸으로 옮겨서 처리
+  // (입력칸은 줄바꿈을 지워 버리므로 paste 이벤트에서 원본을 가로챈다)
+  $('jLink').addEventListener('paste', function (e) {
+    var t = e.clipboardData && e.clipboardData.getData('text');
+    if (t && (/[\t\n]/.test(t))) {
+      e.preventDefault();
+      $('jSheet').value = t; $('jPasteBox').open = true;
+      clearTimeout(timer); analyze();
+    }
+  });
   $('jLink').addEventListener('input', render);
 
   $('jSheet').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(analyze, 250); });
@@ -198,7 +213,7 @@
     }
     var plan = {
       id: editingId, type: type, name: name, org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(), date: date,
-      time: $('jTime').value, exposure: $('jExposure').value, planLink: ($('jPlan').value || $('jLink').value).trim(), designLink: $('jDesign').value.trim(),
+      time: $('jTime').value, exposure: $('jExposure').value, planLink: planLinkValue(), designLink: $('jDesign').value.trim(),
       requester: $('jReq').value.trim(), team: $('jTeam').value.trim(), pc: $('jPc').value, m: $('jM').value,
       title: $('jTitle').value, body: $('jBody').value, urgentReason: kind16 ? $('jUrgentReason').value.trim() : '', inCalendar: inCal
     };
