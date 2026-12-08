@@ -83,6 +83,14 @@
       item.id = newId(); item.createdAt = nowIso;
       data.requests.push(item);
 
+    } else if (op === 'setDone') {
+      // 요청 완료 체크: step = deploy | stg2 | branch
+      var rq0 = data.requests.filter(function (x) { return x.id === body.id; })[0];
+      if (!rq0) return { error: 'request_not_found', status: 404 };
+      if (['deploy', 'stg2', 'branch'].indexOf(body.step) < 0) return { error: 'bad_step', status: 400 };
+      rq0.done = rq0.done || {};
+      if (body.done) rq0.done[body.step] = nowIso; else delete rq0.done[body.step];
+
     } else if (op === 'deleteRequest') {
       removeRequest(data, body.id);
       data.plans.forEach(function (p) { if (p.requestId === body.id) { p.requestId = ''; p.inCalendar = false; } });
@@ -116,7 +124,7 @@
       // 검증 통과 후 반영
       var reqId = '';
       if (reqFields) {
-        if (linked) { Object.keys(reqFields).forEach(function (k) { linked[k] = reqFields[k]; }); reqId = linked.id; }
+        if (linked) { if (linked.date !== reqFields.date || linked.kind !== reqFields.kind) delete linked.done; Object.keys(reqFields).forEach(function (k) { linked[k] = reqFields[k]; }); reqId = linked.id; }
         else { reqFields.id = newId(); reqFields.createdAt = nowIso; data.requests.push(reqFields); reqId = reqFields.id; }
       } else if (linked) {
         removeRequest(data, linked.id);

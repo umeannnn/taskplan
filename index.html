@@ -51,6 +51,9 @@
     text-overflow: ellipsis; white-space: nowrap; }
   .chip.deploy { background: var(--deploy); }
   .chip.urgent { background: #be123c; }
+  .chip.done { opacity: .6; text-decoration: line-through; }
+  .chip .ck { cursor: pointer; margin-right: 3px; text-decoration: none; display: inline-block; }
+  .item.done .t { text-decoration: line-through; color: var(--sub); }
   .chip.third { background: #fee2e2; color: #dc2626; font-weight: 700; }
   .chip.stg2 { background: var(--stg2); }
   .chip.branch { background: var(--branch); }
@@ -359,12 +362,15 @@
       .forEach(function (r) { byDate[r.date] = (byDate[r.date] || 0) + 1; rank[r.id] = byDate[r.date]; });
     state.requests.forEach(function (r) {
       var s = rules.schedule(r.date, r.kind);
-      add(s.deploy.date, { cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
-      add(s.stg2, { cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
-      add(s.branch, { cls: 'branch', layer: 'Branch', text: '브랜치 서버 요청 · ' + r.title, req: r });
+      add(s.deploy.date, { step: 'deploy', cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
+      add(s.stg2, { step: 'stg2', cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
+      add(s.branch, { step: 'branch', cls: 'branch', layer: 'Branch', text: '브랜치 서버 요청 · ' + r.title, req: r });
     });
     return ev;
   }
+
+  function isDone(e) { return !!(e.req.done && e.req.done[e.step]); }
+  function toggleDone(id, step, done) { opAlert({ op: 'setDone', id: id, step: step, done: done }); }
 
   // ---- 렌더 ----
   function render() {
@@ -384,7 +390,8 @@
       var cls = 'cell' + (inMonth ? '' : ' other') + (d === today ? ' today' : '') + (d === selected ? ' sel' : '') +
         (showAvail && deployDay ? ' deployday' : '') + (hol ? ' off' : '');
       var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
-      var chips = list.slice(0, 3).map(function (e) { return '<div class="chip ' + e.cls + '" title="' + esc(e.text) + '">' + esc(e.text) + '</div>'; }).join('');
+      var chips = list.slice(0, 3).map(function (e) { var dn = isDone(e);
+        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '" title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + esc(e.text) + '</div>'; }).join('');
       if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
       html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' +
         (hol ? '<span class="hl">' + esc(state.holidayMap[d]) + '</span>' : '') + '</div>' +
@@ -392,7 +399,11 @@
     }
     $('grid').innerHTML = html;
     Array.prototype.forEach.call($('grid').children, function (c) {
-      c.addEventListener('click', function () { selected = c.getAttribute('data-d'); render(); });
+      c.addEventListener('click', function (ev) {
+        var ck = ev.target.closest && ev.target.closest('.ck');
+        if (ck) { toggleDone(ck.getAttribute('data-id'), ck.getAttribute('data-step'), ck.getAttribute('data-done') !== '1'); return; }
+        selected = c.getAttribute('data-d'); render();
+      });
     });
     renderSide(ev);
     renderList();
@@ -413,12 +424,17 @@
       h.push('<div class="item"><span class="tag">배포 불가</span><span class="m">화·목(공휴일 제외)만 배포할 수 있습니다.</span></div>');
     }
     (ev[selected] || []).forEach(function (e) {
-      h.push('<div class="item"><div class="t"><span class="dot" style="background:var(--' + (e.cls === 'urgent' || e.cls === 'third' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</div>' +
+      var dn = isDone(e);
+      h.push('<div class="item' + (dn ? ' done' : '') + '"><div class="t"><label style="cursor:pointer"><input type="checkbox" class="dchk" style="width:auto;margin-right:6px" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '"' + (dn ? ' checked' : '') + '><span class="dot" style="background:var(--' + (e.cls === 'urgent' || e.cls === 'third' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</label></div>' +
+        (dn ? '<div class="m ok">✔ 요청 완료 (' + esc(String(e.req.done[e.step]).slice(5, 10).replace('-', '/')) + ')</div>' : '') +
         '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div>' +
         (e.req.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(e.req.urgentReason) + '</div>' : '') + '</div>');
     });
     $('selBody').className = '';
     $('selBody').innerHTML = h.join('');
+    Array.prototype.forEach.call($('selBody').querySelectorAll('.dchk'), function (c) {
+      c.addEventListener('change', function () { toggleDone(c.getAttribute('data-id'), c.getAttribute('data-step'), c.checked); });
+    });
     var b = $('reqHere'); if (b) b.addEventListener('click', function () { openDialog(selected); });
   }
 
