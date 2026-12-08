@@ -74,7 +74,7 @@
     var r = C.build({
       type: type, name: $('jName').value.trim(), org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(),
       dateText: C.formatDate($('jDate').value), time: time, exposure: $('jExposure').value,
-      planLink: $('jPlan').value.trim(), designLink: $('jDesign').value.trim(),
+      planLink: ($('jPlan').value || $('jLink').value).trim(), designLink: $('jDesign').value.trim(),
       requester: $('jReq').value.trim(), team: $('jTeam').value.trim(),
       pcLines: lines('jPc'), mLines: lines('jM')
     });
@@ -144,6 +144,7 @@
   $('jLoad').addEventListener('click', loadSheet);
   $('jTab').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadSheet(); });
   try { var savedLink = localStorage.getItem(LS_LINK); if (savedLink) $('jLink').value = savedLink; } catch (e) {}
+  $('jLink').addEventListener('input', render);
 
   $('jSheet').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(analyze, 250); });
   $('jType').addEventListener('change', function () { applyType(); suggestWork(); render(); renderMsg(); });
@@ -189,7 +190,7 @@
     }
     var plan = {
       id: editingId, type: type, name: name, org: $('jOrg').value.trim(), domain: $('jDomain').value.trim(), date: date,
-      time: $('jTime').value, exposure: $('jExposure').value, planLink: $('jPlan').value.trim(), designLink: $('jDesign').value.trim(),
+      time: $('jTime').value, exposure: $('jExposure').value, planLink: ($('jPlan').value || $('jLink').value).trim(), designLink: $('jDesign').value.trim(),
       requester: $('jReq').value.trim(), team: $('jTeam').value.trim(), pc: $('jPc').value, m: $('jM').value,
       title: $('jTitle').value, body: $('jBody').value, urgentReason: kind16 ? $('jUrgentReason').value.trim() : '', inCalendar: inCal
     };
