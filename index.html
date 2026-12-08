@@ -74,6 +74,11 @@
   .side .empty { color: var(--sub); font-size: 13px; }
   .item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
   .item .t { font-weight: 600; }
+  .reqitem summary { cursor: pointer; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; list-style: none; }
+  .reqitem summary::-webkit-details-marker { display: none; }
+  .reqitem summary::before { content: '▸'; color: var(--sub); }
+  .reqitem[open] summary::before { content: '▾'; }
+  .reqitem summary .t { flex: 1 1 120px; }
   .item .m { color: var(--sub); font-size: 12px; margin-top: 2px; }
   .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-right: 4px; }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -450,20 +455,25 @@
     var b = $('reqHere'); if (b) b.addEventListener('click', function () { openDialog(selected); });
   }
 
+  var openReq = {};
   function renderList() {
     var rs = state.requests.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     if (!rs.length) { $('list').innerHTML = '<div class="empty">등록된 배포 요청이 없습니다.</div>'; return; }
     $('list').innerHTML = rs.map(function (r) {
       var s = rules.schedule(r.date, r.kind);
-      return '<div class="item"><div class="t">' + esc(r.title) + '</div>' +
-        '<div class="m"><span class="tag">' + esc(r.type) + '</span><span class="tag">' + TYPE_LABEL[r.kind] + '</span>' +
+      return '<details class="item reqitem" data-rid="' + esc(r.id) + '"' + (openReq[r.id] ? ' open' : '') + '><summary><span class="t">' + esc(r.title) + '</span> ' +
+        '<span class="tag">' + esc(r.type) + '</span><span class="m" style="margin:0">' + fmt(r.date) + '</span></summary>' +
+        '<div class="m"><span class="tag">' + TYPE_LABEL[r.kind] + '</span>' +
         (r.requester ? esc(r.requester) + ' · ' : '') + (r.jira ? esc(r.jira) : '') + '</div>' +
         '<div class="m">배포 ' + fmt(s.deploy.date) + ' ' + s.deploy.time + '<br>stg2 요청 ' + (s.stg2 ? fmt(s.stg2) : '-') +
         '<br>브랜치 서버 요청 ' + (s.branch ? fmt(s.branch) : '-') + '</div>' +
         (r.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(r.urgentReason) + '</div>' : '') +
         (r.memo ? '<div class="m">' + esc(r.memo) + '</div>' : '') +
-        '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></div>';
+        '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></details>';
     }).join('');
+    Array.prototype.forEach.call($('list').querySelectorAll('details.reqitem'), function (d) {
+      d.addEventListener('toggle', function () { if (d.open) openReq[d.getAttribute('data-rid')] = true; else delete openReq[d.getAttribute('data-rid')]; });
+    });
     Array.prototype.forEach.call($('list').querySelectorAll('[data-del]'), function (b) {
       b.addEventListener('click', function () { if (confirm('이 배포 요청을 삭제할까요?')) opAlert({ op: 'deleteRequest', id: b.getAttribute('data-del') }); });
     });
