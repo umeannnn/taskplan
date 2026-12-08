@@ -70,13 +70,31 @@
   .f label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 3px; }
   .preview { background: color-mix(in srgb, var(--deploy) 8%, var(--card)); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.7; }
   .warn { color: var(--hol); }
+  .tabs { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
+  .tabs button { border-radius: 999px; }
+  .tabs button.on { background: var(--deploy); border-color: var(--deploy); color: #fff; }
+  .hint { color: var(--sub); font-size: 12.5px; margin: 4px 0 8px; line-height: 1.5; }
+  .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fgrid .wide { grid-column: 1 / -1; }
+  .fgrid label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 3px; }
+  #jiraView h3 { margin: 12px 0 6px; font-size: 14px; }
+  #jiraView h3:first-child { margin-top: 0; }
+  #jiraView textarea { font-family: inherit; line-height: 1.5; }
+  #jBody { font-size: 13px; }
+  .ok { color: var(--ok); }
+  #jWarn { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
 </style>
 </head>
 <body>
 <header>
   <h1>채용관 배포 캘린더</h1>
   <span class="rule">정기배포 화·목 10:30 / 긴급배포 화·목 16:30 · stg2 요청 = 배포 전 정기배포일 · 브랜치 서버 요청 = stg2 요청 영업일 3일 전</span>
+  <nav class="tabs">
+    <button id="tabCal" class="on" type="button">배포 캘린더</button>
+    <button id="tabJira" type="button">Jira 기획서 작성</button>
+  </nav>
 </header>
+<div id="calView">
 <div id="banner"></div>
 <main>
   <div class="card">
@@ -121,6 +139,49 @@
     </div>
   </aside>
 </main>
+</div>
+
+<main id="jiraView" style="display:none">
+  <div class="card">
+    <h3>1. 기획 요건 시트 붙여넣기</h3>
+    <div class="hint">기획 요건 시트의 탭(도메인명 탭)을 열고 전체 선택(Ctrl+A) → 복사(Ctrl+C) 후 아래에 붙여넣으세요. 붙여넣은 내용은 서버로 보내거나 저장하지 않고, 이 브라우저에서만 처리합니다.</div>
+    <textarea id="jSheet" rows="4" placeholder="여기에 기획 요건 시트 내용을 붙여넣기 (Ctrl+V)"></textarea>
+    <div id="jMsg" class="hint"></div>
+
+    <h3>2. 항목 확인·수정</h3>
+    <div class="fgrid">
+      <div><label>요청 구분</label>
+        <select id="jType"><option>신규</option><option selected>리뉴얼</option><option>비노출</option></select></div>
+      <div><label>노출상태</label>
+        <select id="jExposure"><option value=""></option><option>노출</option><option>비노출</option></select></div>
+      <div class="wide"><label>채용관명</label><input id="jName"></div>
+      <div id="jOrgBox"><label>기관명 (신규)</label><input id="jOrg"></div>
+      <div><label>도메인 (~/jobs/theme/ 뒤)</label><input id="jDomain" placeholder="예) kova"></div>
+      <div><label>배포 희망일</label><input type="date" id="jDate"></div>
+      <div><label>배포 시간</label>
+        <select id="jTime"><option value="10:30">10:30 (정기)</option><option value="16:30">16:30 (긴급)</option></select></div>
+      <div class="wide"><label id="jPlanLabel">기획요건 시트 링크 (해당 탭 주소)</label><input id="jPlan" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
+      <div class="wide" id="jDesignBox"><label id="jDesignLabel">피그마 링크</label><input id="jDesign"></div>
+      <div><label>요청자</label><input id="jReq"></div>
+      <div><label>팀</label><input id="jTeam"></div>
+      <div class="wide"><label id="jPcLabel">작업내용 [PC] (한 줄 = 항목 하나, 앞에 공백 2칸 = 하위 항목)</label><textarea id="jPc" rows="6"></textarea></div>
+      <div class="wide" id="jMBox"><label>작업내용 [M]</label><textarea id="jM" rows="6"></textarea></div>
+    </div>
+  </div>
+
+  <aside class="side">
+    <div class="card">
+      <h3>3. 결과 (Jira에 붙여넣기)</h3>
+      <div class="row" style="margin-bottom:8px">
+        <input id="jTitle" readonly style="flex:1">
+        <button id="copyTitle" type="button">제목 복사</button>
+      </div>
+      <textarea id="jBody" rows="26" readonly></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="copyBody" type="button">내용 복사</button><span id="copied" class="ok"></span></div>
+      <ul id="jWarn" class="warn"></ul>
+    </div>
+  </aside>
+</main>
 
 <dialog id="dlg">
   <form method="dialog" id="form">
@@ -151,6 +212,7 @@
 </dialog>
 
 <script src="rules.js"></script>
+<script src="jira-core.js"></script>
 <script>
 (function () {
   var R = window.TaskplanRules;
@@ -385,5 +447,6 @@
   load();
 })();
 </script>
+<script src="jira-ui.js"></script>
 </body>
 </html>
