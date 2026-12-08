@@ -130,7 +130,7 @@
 <body>
 <header>
   <h1><img src="/favicon.svg" alt="" width="28" height="28" style="vertical-align:-6px;margin-right:8px;border-radius:7px">채용관 배포 캘린더</h1>
-  <span class="rule">정기배포 화·목 10:30 / 긴급배포 화·목 16:30 · stg2 요청 = 배포 전 정기배포일 · 브랜치 서버 요청 = stg2 요청 영업일 3일 전</span>
+  <span class="rule">정기배포 화·목 10:30 / 긴급배포 화·목 16:30 · stg2 요청 = 배포 전 정기배포일 · 브랜치 요청 = stg2 요청 영업일 3일 전</span>
   <nav class="tabs">
     <button id="tabCal" class="on" type="button">배포 캘린더</button>
     <button id="tabJira" type="button">Jira 기획서 작성</button>
@@ -154,7 +154,7 @@
       <label style="cursor:default"><span class="dot" style="background:var(--ok)"></span>배포 가능일</label>
       <label><input type="checkbox" id="lDeploy" checked style="width:auto"><span class="dot" style="background:var(--deploy)"></span>배포 요청일</label>
       <label><input type="checkbox" id="lStg2" checked style="width:auto"><span class="dot" style="background:var(--stg2)"></span>stg2 배포 요청</label>
-      <label><input type="checkbox" id="lBranch" checked style="width:auto"><span class="dot" style="background:var(--branch)"></span>브랜치 서버 배포 요청</label>
+      <label><input type="checkbox" id="lBranch" checked style="width:auto"><span class="dot" style="background:var(--branch)"></span>브랜치 배포 요청</label>
       <label><span class="dot" style="background:var(--hol)"></span>공휴일/휴무</label>
     </div>
     <div class="grid" id="dow"></div>
@@ -381,7 +381,7 @@
       var s = rules.schedule(r.date, r.kind);
       add(s.deploy.date, { step: 'deploy', cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
       add(s.stg2, { step: 'stg2', cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
-      add(s.branch, { step: 'branch', cls: 'branch', layer: 'Branch', text: '브랜치 서버 요청 · ' + r.title, req: r });
+      add(s.branch, { step: 'branch', cls: 'branch', layer: 'Branch', text: '브랜치 요청 · ' + r.title, req: r });
     });
     return ev;
   }
@@ -466,7 +466,7 @@
         '<div class="m"><span class="tag">' + TYPE_LABEL[r.kind] + '</span>' +
         (r.requester ? esc(r.requester) + ' · ' : '') + (r.jira ? esc(r.jira) : '') + '</div>' +
         '<div class="m">배포 ' + fmt(s.deploy.date) + ' ' + s.deploy.time + '<br>stg2 요청 ' + (s.stg2 ? fmt(s.stg2) : '-') +
-        '<br>브랜치 서버 요청 ' + (s.branch ? fmt(s.branch) : '-') + '</div>' +
+        '<br>브랜치 요청 ' + (s.branch ? fmt(s.branch) : '-') + '</div>' +
         (r.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(r.urgentReason) + '</div>' : '') +
         (r.memo ? '<div class="m">' + esc(r.memo) + '</div>' : '') +
         '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></details>';
@@ -497,7 +497,7 @@
       p.innerHTML = '<span class="warn">긴급배포는 특수한 경우에만 가능합니다. 긴급배포 사유를 10자 이상 입력해야 등록할 수 있습니다.</span>';
       btn.disabled = true; return;
     }
-    if (!d) { p.innerHTML = '배포 희망일을 선택하면 stg2·브랜치 서버 요청일이 자동 계산됩니다.'; btn.disabled = true; return; }
+    if (!d) { p.innerHTML = '배포 희망일을 선택하면 stg2·브랜치 요청일이 자동 계산됩니다.'; btn.disabled = true; return; }
     if (!rules.isDeployDay(d)) { p.innerHTML = '<span class="warn">' + fmt(d) + '은(는) 배포 가능일이 아닙니다. 화·목(공휴일 제외)을 선택하세요.</span>'; btn.disabled = true; return; }
     if (k === 'regular' && $('fType').value !== '비노출' && usedSlots(d) >= MAX_NEW_RENEWAL) {
       p.innerHTML = '<span class="warn">' + fmt(d) + ' 정기배포는 신규·리뉴얼이 이미 ' + MAX_NEW_RENEWAL + '건이라 마감되었습니다. 다른 날짜를 선택하거나 비노출 건으로 등록하세요.</span>';
@@ -505,7 +505,7 @@
     }
     var s = rules.schedule(d, k), t = todayStr();
     function line(label, date) { return label + ' <b>' + fmt(date) + '</b>' + (date < t ? ' <span class="warn">(이미 지난 날짜)</span>' : ''); }
-    p.innerHTML = line('배포 ' + s.deploy.time + ' · ', s.deploy.date) + '<br>' + line('stg2 배포 요청 · ', s.stg2) + '<br>' + line('브랜치 서버 배포 요청 · ', s.branch);
+    p.innerHTML = line('배포 ' + s.deploy.time + ' · ', s.deploy.date) + '<br>' + line('stg2 배포 요청 · ', s.stg2) + '<br>' + line('브랜치 배포 요청 · ', s.branch);
     btn.disabled = false;
   }
   function openDialog(date) {
