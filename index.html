@@ -130,7 +130,11 @@
       <div style="flex:1"><label style="font-size:12px;color:var(--sub)">구분 *</label>
         <select id="fType"><option>신규</option><option>리뉴얼</option><option>비노출</option></select></div>
       <div style="flex:1"><label style="font-size:12px;color:var(--sub)">배포 종류 *</label>
-        <select id="fKind"><option value="regular">정기 (10:30)</option><option value="urgent">긴급 (16:30)</option></select></div>
+        <select id="fKind"><option value="regular">정기 (10:30)</option><option value="urgent">긴급 (16:30) - 특수 사유 필수</option></select></div>
+    </div>
+    <div class="f" id="urgentBox" style="display:none">
+      <label class="warn">긴급배포 사유 * (정기배포로 대응할 수 없는 특수한 경우에만 가능합니다. 10자 이상)</label>
+      <textarea id="fUrgent" rows="2" maxlength="300" placeholder="예) 운영 장애로 인한 긴급 수정, 계약상 당일 오픈 필요 등"></textarea>
     </div>
     <div class="f"><label>배포 희망일 * (화/목만 가능)</label><input type="date" id="fDate" required></div>
     <div class="row f">
@@ -272,7 +276,7 @@
     if (rules.isHoliday(selected)) h.push('<div class="warn">휴무일: ' + esc(state.holidayMap[selected]) + '</div>');
     if (rules.isDeployDay(selected)) {
       var used = usedSlots(selected);
-      h.push('<div class="item"><span class="tag" style="color:var(--ok)">배포 가능</span>정기 10:30 · 긴급 16:30' +
+      h.push('<div class="item"><span class="tag" style="color:var(--ok)">배포 가능</span>정기 10:30 · 긴급 16:30(특수 사유 시에만)' +
         '<div class="m">정기배포 신규·리뉴얼 ' + used + '/' + MAX_NEW_RENEWAL + '건' + (used >= MAX_NEW_RENEWAL ? ' (마감)' : '') + ' · 비노출은 제한 없음</div>' +
         (selected >= todayStr() ? '<div style="margin-top:6px"><button class="primary" id="reqHere">이 날짜로 배포 요청</button></div>' : '<div class="m">지난 날짜입니다.</div>') + '</div>');
     } else {
@@ -280,7 +284,8 @@
     }
     (ev[selected] || []).forEach(function (e) {
       h.push('<div class="item"><div class="t"><span class="dot" style="background:var(--' + (e.cls === 'urgent' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</div>' +
-        '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div></div>');
+        '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div>' +
+        (e.req.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(e.req.urgentReason) + '</div>' : '') + '</div>');
     });
     $('selBody').className = '';
     $('selBody').innerHTML = h.join('');
@@ -297,6 +302,7 @@
         (r.requester ? esc(r.requester) + ' · ' : '') + (r.jira ? esc(r.jira) : '') + '</div>' +
         '<div class="m">배포 ' + fmt(s.deploy.date) + ' ' + s.deploy.time + '<br>stg2 요청 ' + (s.stg2 ? fmt(s.stg2) : '-') +
         '<br>브랜치 서버 요청 ' + (s.branch ? fmt(s.branch) : '-') + '</div>' +
+        (r.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(r.urgentReason) + '</div>' : '') +
         (r.memo ? '<div class="m">' + esc(r.memo) + '</div>' : '') +
         '<div style="margin-top:6px"><button class="danger" data-del="' + esc(r.id) + '">삭제</button></div></div>';
     }).join('');
@@ -318,6 +324,11 @@
   // ---- 요청 다이얼로그 ----
   function updatePreview() {
     var d = $('fDate').value, k = $('fKind').value, p = $('preview'), btn = $('submit');
+    $('urgentBox').style.display = k === 'urgent' ? 'block' : 'none';
+    if (k === 'urgent' && $('fUrgent').value.trim().length < 10) {
+      p.innerHTML = '<span class="warn">긴급배포는 특수한 경우에만 가능합니다. 긴급배포 사유를 10자 이상 입력해야 등록할 수 있습니다.</span>';
+      btn.disabled = true; return;
+    }
     if (!d) { p.innerHTML = '배포 희망일을 선택하면 stg2·브랜치 서버 요청일이 자동 계산됩니다.'; btn.disabled = true; return; }
     if (!rules.isDeployDay(d)) { p.innerHTML = '<span class="warn">' + fmt(d) + '은(는) 배포 가능일이 아닙니다. 화·목(공휴일 제외)을 선택하세요.</span>'; btn.disabled = true; return; }
     if (k === 'regular' && $('fType').value !== '비노출' && usedSlots(d) >= MAX_NEW_RENEWAL) {
@@ -342,16 +353,19 @@
   $('fDate').addEventListener('input', updatePreview);
   $('fKind').addEventListener('change', updatePreview);
   $('fType').addEventListener('change', updatePreview);
+  $('fUrgent').addEventListener('input', updatePreview);
   $('form').addEventListener('submit', function (e) {
     e.preventDefault();
     var date = $('fDate').value;
     if (!rules.isDeployDay(date)) return;
+    if ($('fKind').value === 'urgent' && $('fUrgent').value.trim().length < 10) return;
     if ($('fKind').value === 'regular' && $('fType').value !== '비노출' && usedSlots(date) >= MAX_NEW_RENEWAL) return;
     $('dlg').close();
     selected = date;
     var d = R.parse(date); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
     op({ op: 'addRequest', request: { title: $('fTitle').value.trim(), type: $('fType').value, kind: $('fKind').value, date: date,
-      requester: $('fReq').value.trim(), jira: $('fJira').value.trim(), memo: $('fMemo').value.trim() } });
+      requester: $('fReq').value.trim(), jira: $('fJira').value.trim(), memo: $('fMemo').value.trim(),
+      urgentReason: $('fKind').value === 'urgent' ? $('fUrgent').value.trim() : '' } });
   });
   $('hAdd').addEventListener('click', function () {
     var d = $('hDate').value; if (!d) return;

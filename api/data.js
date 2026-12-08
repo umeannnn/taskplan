@@ -58,9 +58,14 @@ module.exports = async function handler(req, res) {
         requester: clean(r.requester, 40),
         jira: clean(r.jira, 40),
         memo: clean(r.memo, 300),
+        urgentReason: r.kind === 'urgent' ? clean(r.urgentReason, 300).trim() : '',
         createdAt: new Date().toISOString(),
       };
       if (!item.title) return res.status(400).json({ error: 'title_required' });
+      // 긴급배포는 특수 사유(10자 이상) 없이는 등록 불가
+      if (item.kind === 'urgent' && item.urgentReason.length < 10) {
+        return res.status(400).json({ error: 'urgent_reason_required' });
+      }
       // 정기배포일 신규+리뉴얼 합산 최대 2건 (비노출/긴급은 제외)
       if (item.kind === 'regular' && item.type !== '비노출') {
         const used = data.requests.filter((x) => x.date === item.date && x.kind === 'regular' && x.type !== '비노출').length;
