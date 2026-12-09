@@ -16,6 +16,9 @@
   * { box-sizing: border-box; }
   html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   @media (max-width: 900px) { input, select, textarea { font-size: 16px; } }
+  input:not([type=checkbox]):not([type=radio]), select { height: 36px; line-height: 1.2; }
+  input[type=date] { min-height: 36px; }
+  .fgrid > div, .f > div { min-width: 0; }
   .chip[draggable=true] { cursor: grab; }
   .cell.dropok { outline: 2px dashed var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--card)); }
   .cell.dropno { outline: 2px dashed var(--hol); cursor: not-allowed; }
