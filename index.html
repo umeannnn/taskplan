@@ -155,7 +155,7 @@
       <label><input type="checkbox" id="lDeploy" checked style="width:auto"><span class="dot" style="background:var(--deploy)"></span>배포 요청일</label>
       <label><input type="checkbox" id="lStg2" checked style="width:auto"><span class="dot" style="background:var(--stg2)"></span>stg2 배포 요청</label>
       <label><input type="checkbox" id="lBranch" checked style="width:auto"><span class="dot" style="background:var(--branch)"></span>브랜치 배포 요청</label>
-      <label><span class="dot" style="background:var(--hol)"></span>공휴일/휴무</label>
+      <label><span class="dot" style="background:var(--hol)"></span>공휴일·주말/휴무</label>
     </div>
     <div class="grid" id="dow"></div>
     <div class="grid" id="grid"></div>
@@ -404,8 +404,9 @@
       var inMonth = R.parse(d).getUTCMonth() === view.m;
       var hol = rules.isHoliday(d);
       var deployDay = rules.isDeployDay(d);
+      var wd = R.parse(d).getUTCDay(), weekend = wd === 0 || wd === 6;
       var cls = 'cell' + (inMonth ? '' : ' other') + (d === today ? ' today' : '') + (d === selected ? ' sel' : '') +
-        (showAvail && deployDay ? ' deployday' : '') + (hol ? ' off' : '');
+        (showAvail && deployDay ? ' deployday' : '') + (hol || weekend ? ' off' : '');
       var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
       var chips = list.slice(0, 3).map(function (e) { var dn = isDone(e);
         return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + (e.step === 'deploy' ? ' draggable="true" data-req="' + esc(e.req.id) + '"' : '') + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + esc(e.text) + '</div>'; }).join('');
