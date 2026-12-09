@@ -111,12 +111,30 @@
       var e4 = checkRequest(data, Object.assign({}, mv, { date: body.date }), mv.id);
       if (e4) return e4;
       if (mv.date !== body.date) {
-        mv.date = body.date; delete mv.done;
+        mv.date = body.date; delete mv.done; delete mv.stg2Date; delete mv.branchDate;
         data.plans.forEach(function (p) {
           if (p.requestId !== mv.id) return;
           p.date = body.date; p.body = replaceDateInBody(p.body, body.date, p.time); p.updatedAt = nowIso;
         });
       }
+
+    } else if (op === 'moveStep') {
+      // stg2 / 브랜치 요청일 직접 수정 (date 가 비어 있으면 자동 계산으로 되돌림)
+      var ms = data.requests.filter(function (x) { return x.id === body.id; })[0];
+      if (!ms) return { error: 'request_not_found', status: 404 };
+      if (body.step !== 'stg2' && body.step !== 'branch') return { error: 'bad_step', status: 400 };
+      var key = body.step === 'stg2' ? 'stg2Date' : 'branchDate';
+      if (!body.date) { delete ms[key]; }
+      else {
+        if (!DATE_RE.test(body.date)) return { error: 'bad_date', status: 400 };
+        var wd2 = new Date(body.date + 'T00:00:00Z').getUTCDay();
+        if (wd2 === 0 || wd2 === 6) return { error: 'not_business_day', status: 400 };
+        if (body.date > ms.date) return { error: 'step_after_deploy', status: 400 };
+        if (body.step === 'stg2' && ms.branchDate && body.date < ms.branchDate) return { error: 'step_order', status: 400 };
+        if (body.step === 'branch' && ms.stg2Date && body.date > ms.stg2Date) return { error: 'step_order', status: 400 };
+        ms[key] = body.date;
+      }
+      if (ms.done) delete ms.done[body.step];
 
     } else if (op === 'deleteRequest') {
       removeRequest(data, body.id);
@@ -151,7 +169,7 @@
       // 검증 통과 후 반영
       var reqId = '';
       if (reqFields) {
-        if (linked) { if (linked.date !== reqFields.date || linked.kind !== reqFields.kind) delete linked.done; Object.keys(reqFields).forEach(function (k) { linked[k] = reqFields[k]; }); reqId = linked.id; }
+        if (linked) { if (linked.date !== reqFields.date || linked.kind !== reqFields.kind) delete linked.done, delete linked.stg2Date, delete linked.branchDate; Object.keys(reqFields).forEach(function (k) { linked[k] = reqFields[k]; }); reqId = linked.id; }
         else { reqFields.id = newId(); reqFields.createdAt = nowIso; data.requests.push(reqFields); reqId = reqFields.id; }
       } else if (linked) {
         removeRequest(data, linked.id);

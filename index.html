@@ -356,12 +356,14 @@
     urgent_reason_required: '긴급배포는 사유(10자 이상)를 입력해야 합니다.',
     bad_date: '날짜를 확인해 주세요.', name_required: '채용관명을 입력해 주세요.', bad_type: '요청 구분을 선택해 주세요.',
     title_required: '제목을 입력해 주세요.', plan_not_found: '기획서를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.',
+    step_order: '브랜치 요청일은 stg2 요청일보다 늦을 수 없습니다.', step_after_deploy: '배포일보다 늦은 날짜로는 옮길 수 없습니다.',
+    not_business_day: '주말에는 요청할 수 없습니다.',
     trash_not_found: '휴지통에서 찾을 수 없습니다. 이미 복구되었거나 삭제되었을 수 있습니다.'
   };
   // 결과: { ok, savedId, notice } 또는 { ok:false, error, message }
   // 속도: 체크·날짜 이동·삭제처럼 기존 항목만 바꾸는 작업은 화면에 먼저 반영하고(낙관적 갱신) 서버 저장은 뒤에서 처리한다.
   // 서버 요청은 한 줄로 순서대로 보내서, 연속 클릭해도 서로 덮어쓰지 않는다.
-  var OPTIMISTIC = { setDone: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1 };
+  var OPTIMISTIC = { setDone: 1, moveStep: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1 };
   var queue = Promise.resolve(), pending = 0;
   function fail(e, fallbackMsg) {
     var code = e && e.error || 'unknown';
@@ -398,6 +400,11 @@
   }
   function opAlert(body) { return op(body).then(function (r) { if (!r.ok) { alert(r.message); } return r; }); }
 
+  // 자동 계산 일정 + 직접 수정한 날짜(있으면 우선)
+  function sched(r) {
+    var s = rules.schedule(r.date, r.kind);
+    return { deploy: s.deploy, stg2: r.stg2Date || s.stg2, branch: r.branchDate || s.branch, stg2Manual: !!r.stg2Date, branchManual: !!r.branchDate };
+  }
   // ---- 일정 계산 ----
   function eventsByDate() {
     var ev = {};
@@ -407,10 +414,10 @@
     state.requests.slice().sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1; })
       .forEach(function (r) { byDate[r.date] = (byDate[r.date] || 0) + 1; rank[r.id] = byDate[r.date]; });
     state.requests.forEach(function (r) {
-      var s = rules.schedule(r.date, r.kind);
+      var s = sched(r);
       add(s.deploy.date, { step: 'deploy', cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
-      add(s.stg2, { step: 'stg2', cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
-      add(s.branch, { step: 'branch', cls: 'branch', layer: 'Branch', text: '브랜치 요청 · ' + r.title, req: r });
+      add(s.stg2, { step: 'stg2', manual: s.stg2Manual, cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
+      add(s.branch, { step: 'branch', manual: s.branchManual, cls: 'branch', layer: 'Branch', text: '브랜치 요청 · ' + r.title, req: r });
     });
     return ev;
   }
@@ -438,7 +445,7 @@
         (showAvail && deployDay ? ' deployday' : '') + (hol || weekend ? ' off' : '');
       var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
       var chips = list.slice(0, 3).map(function (e) { var dn = isDone(e);
-        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + (e.step === 'deploy' ? ' draggable="true" data-req="' + esc(e.req.id) + '"' : '') + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + esc(e.text) + '</div>'; }).join('');
+        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + ' draggable="true" data-req="' + esc(e.req.id) + '" data-step="' + e.step + '"' + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + (e.manual ? '✎ ' : '') + esc(e.text) + '</div>'; }).join('');
       if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
       html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' +
         (hol ? '<span class="hl">' + esc(state.holidayMap[d]) + '</span>' : '') + '</div>' +
@@ -474,6 +481,7 @@
       var dn = isDone(e);
       h.push('<div class="item' + (dn ? ' done' : '') + '"><div class="t"><label style="cursor:pointer"><input type="checkbox" class="dchk" style="width:auto;margin-right:6px" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '"' + (dn ? ' checked' : '') + '><span class="dot" style="background:var(--' + (e.cls === 'urgent' || e.cls === 'third' ? 'deploy' : e.cls) + ')"></span> ' + esc(e.text) + '</label></div>' +
         (dn ? '<div class="m ok">✔ 요청 완료 (' + esc(String(e.req.done[e.step]).slice(5, 10).replace('-', '/')) + ')</div>' : '') +
+        (e.manual ? '<div class="m">✎ 직접 수정한 날짜 <button class="resetStep" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" style="padding:0 8px;height:24px;font-size:12px">자동 계산으로 되돌리기</button></div>' : '') +
         '<div class="m">' + esc(e.req.type) + (e.req.requester ? ' · ' + esc(e.req.requester) : '') + (e.req.jira ? ' · ' + esc(e.req.jira) : '') + '</div>' +
         (e.req.urgentReason ? '<div class="m warn">긴급 사유: ' + esc(e.req.urgentReason) + '</div>' : '') + '</div>');
     });
@@ -481,6 +489,9 @@
     $('selBody').innerHTML = h.join('');
     Array.prototype.forEach.call($('selBody').querySelectorAll('.dchk'), function (c) {
       c.addEventListener('change', function () { toggleDone(c.getAttribute('data-id'), c.getAttribute('data-step'), c.checked); });
+    });
+    Array.prototype.forEach.call($('selBody').querySelectorAll('.resetStep'), function (c) {
+      c.addEventListener('click', function () { opAlert({ op: 'moveStep', id: c.getAttribute('data-id'), step: c.getAttribute('data-step'), date: '' }); });
     });
     var b = $('reqHere'); if (b) b.addEventListener('click', function () { openDialog(selected); });
   }
@@ -490,7 +501,7 @@
     var rs = state.requests.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     if (!rs.length) { $('list').innerHTML = '<div class="empty">등록된 배포 요청이 없습니다.</div>'; return; }
     $('list').innerHTML = rs.map(function (r) {
-      var s = rules.schedule(r.date, r.kind);
+      var s = sched(r);
       return '<details class="item reqitem" data-rid="' + esc(r.id) + '"' + (openReq[r.id] ? ' open' : '') + '><summary><span class="t">' + esc(r.title) + '</span> ' +
         '<span class="tag">' + esc(r.type) + '</span><span class="m" style="margin:0">' + fmt(r.date) + '</span></summary>' +
         '<div class="m"><span class="tag">' + TYPE_LABEL[r.kind] + '</span>' +
@@ -572,7 +583,20 @@
   });
 
   // ---- 일정 드래그로 배포일 변경 ----
-  var dragId = null;
+  var dragId = null, dragStep = 'deploy';
+  function stepCheck(id, step, date) {
+    var r = state.requests.filter(function (x) { return x.id === id; })[0];
+    if (!r) return '일정을 찾을 수 없습니다.';
+    var cur = sched(r);
+    if (cur[step] === date) return '';
+    var label = step === 'stg2' ? 'stg2 요청' : '브랜치 요청';
+    if (!rules.isBusinessDay(date)) return '주말·공휴일에는 ' + label + '을 할 수 없습니다.';
+    if (date < todayStr()) return '이미 지난 날짜로는 옮길 수 없습니다.';
+    if (date > r.date) return '배포일(' + fmt(r.date) + ')보다 늦게 옮길 수 없습니다.';
+    if (step === 'branch' && date > cur.stg2) return '브랜치 요청은 stg2 요청일(' + fmt(cur.stg2) + ')보다 늦을 수 없습니다.';
+    if (step === 'stg2' && date < cur.branch) return 'stg2 요청은 브랜치 요청일(' + fmt(cur.branch) + ')보다 빠를 수 없습니다.';
+    return '';
+  }
   function moveCheck(id, date) {
     var r = state.requests.filter(function (x) { return x.id === id; })[0];
     if (!r) return '일정을 찾을 수 없습니다.';
@@ -585,12 +609,12 @@
   function clearDrop() { Array.prototype.forEach.call($('grid').querySelectorAll('.dropok,.dropno'), function (c) { c.classList.remove('dropok', 'dropno'); }); }
   $('grid').addEventListener('dragstart', function (e) {
     var c = e.target.closest && e.target.closest('.chip[data-req]'); if (!c) return;
-    dragId = c.getAttribute('data-req');
+    dragId = c.getAttribute('data-req'); dragStep = c.getAttribute('data-step') || 'deploy';
     try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) {}
   });
   $('grid').addEventListener('dragover', function (e) {
     var cell = e.target.closest && e.target.closest('.cell'); if (!cell || !dragId) return;
-    var err = moveCheck(dragId, cell.getAttribute('data-d'));
+    var err = dragStep === 'deploy' ? moveCheck(dragId, cell.getAttribute('data-d')) : stepCheck(dragId, dragStep, cell.getAttribute('data-d'));
     clearDrop(); cell.classList.add(err ? 'dropno' : 'dropok');
     if (!err) e.preventDefault();
   });
@@ -599,10 +623,18 @@
     var cell = e.target.closest && e.target.closest('.cell'); if (!cell || !dragId) return;
     e.preventDefault();
     var id = dragId, date = cell.getAttribute('data-d'); dragId = null; clearDrop();
-    var err = moveCheck(id, date);
+    var step = dragStep;
+    var err = step === 'deploy' ? moveCheck(id, date) : stepCheck(id, step, date);
     if (err) { alert(err); return; }
     var r = state.requests.filter(function (x) { return x.id === id; })[0];
-    if (!r || r.date === date) return;
+    if (!r) return;
+    if (step !== 'deploy') {
+      if (sched(r)[step] === date) return;
+      selected = date;
+      opAlert({ op: 'moveStep', id: id, step: step, date: date });
+      return;
+    }
+    if (r.date === date) return;
     selected = date;
     opAlert({ op: 'moveRequest', id: id, date: date });
   });
