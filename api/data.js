@@ -8,22 +8,34 @@ const Store = require('../store-core.js');
 
 const KEY = 'taskplan-data.json';
 
+// 같은 서버 인스턴스에서는 파일 주소를 기억해 두어 목록 조회(list) 한 번을 줄인다
+let cachedUrl = null;
+let blobModule = null;
+async function getBlob() { return blobModule || (blobModule = await import('@vercel/blob')); }
+
 async function load(blob) {
+  if (cachedUrl) {
+    const res = await fetch(cachedUrl + '?t=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) return Store.normalize(await res.json());
+    cachedUrl = null;
+  }
   const { blobs } = await blob.list({ prefix: KEY, limit: 1 });
   if (!blobs.length) return Store.normalize({});
-  const res = await fetch(blobs[0].url + '?t=' + Date.now(), { cache: 'no-store' });
+  cachedUrl = blobs[0].url;
+  const res = await fetch(cachedUrl + '?t=' + Date.now(), { cache: 'no-store' });
   if (!res.ok) return Store.normalize({});
   return Store.normalize(await res.json());
 }
 
 async function save(blob, data) {
-  await blob.put(KEY, JSON.stringify(data), {
+  const out = await blob.put(KEY, JSON.stringify(data), {
     access: 'public',
     addRandomSuffix: false,
     allowOverwrite: true,
     contentType: 'application/json',
     cacheControlMaxAge: 0,
   });
+  if (out && out.url) cachedUrl = out.url;
 }
 
 module.exports = async function handler(req, res) {
@@ -32,7 +44,7 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({ error: 'storage_not_configured' });
   }
   try {
-    const blob = await import('@vercel/blob');
+    const blob = await getBlob();
     const data = await load(blob);
     const purged = Store.purgeExpired(data, Date.now());
 

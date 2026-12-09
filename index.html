@@ -308,7 +308,8 @@
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function todayStr() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }); }
+  var KST_FMT = null;
+  function todayStr() { if (!KST_FMT) KST_FMT = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }); return KST_FMT.format(new Date()); }
   function fmt(s) { var d = R.parse(s); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '(' + DOW[d.getUTCDay()] + ')'; }
 
   // 정기배포일 신규+리뉴얼 합산 최대 2건 (비노출은 제한 없음, 긴급배포는 별도)
@@ -358,20 +359,42 @@
     trash_not_found: '휴지통에서 찾을 수 없습니다. 이미 복구되었거나 삭제되었을 수 있습니다.'
   };
   // 결과: { ok, savedId, notice } 또는 { ok:false, error, message }
+  // 속도: 체크·날짜 이동·삭제처럼 기존 항목만 바꾸는 작업은 화면에 먼저 반영하고(낙관적 갱신) 서버 저장은 뒤에서 처리한다.
+  // 서버 요청은 한 줄로 순서대로 보내서, 연속 클릭해도 서로 덮어쓰지 않는다.
+  var OPTIMISTIC = { setDone: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1 };
+  var queue = Promise.resolve(), pending = 0;
+  function fail(e, fallbackMsg) {
+    var code = e && e.error || 'unknown';
+    return { ok: false, error: code, message: ERR[code] || ('저장 실패: ' + (e && (e.message || e.error) || fallbackMsg || '알 수 없는 오류')) };
+  }
   function op(body) {
-    if (!state.local) {
-      return api(body).then(function (d) { applyData(d); return { ok: true, savedId: d.savedId, notice: d.notice }; })
-        .catch(function (e) {
-          var code = e && e.error || 'unknown';
-          if (code === 'slot_full' || code === 'plan_not_found' || code === 'trash_not_found') load();
-          return { ok: false, error: code, message: ERR[code] || ('저장 실패: ' + (e && (e.message || e.error) || '알 수 없는 오류')) };
-        });
+    if (state.local) {
+      var data = dataOf();
+      var r = S.applyOp(data, body, Date.now());
+      if (r.error) return Promise.resolve({ ok: false, error: r.error, message: ERR[r.error] || r.error });
+      localSave(); applyData(data);
+      return Promise.resolve({ ok: true, savedId: r.savedId, notice: r.notice });
     }
-    var data = dataOf();
-    var r = S.applyOp(data, body, Date.now());
-    if (r.error) return Promise.resolve({ ok: false, error: r.error, message: ERR[r.error] || r.error });
-    localSave(); applyData(data);
-    return Promise.resolve({ ok: true, savedId: r.savedId, notice: r.notice });
+    var optimistic = false;
+    if (OPTIMISTIC[body.op]) {
+      var copy = JSON.parse(JSON.stringify(dataOf()));
+      var pr = S.applyOp(copy, body, Date.now());
+      if (pr.error) return Promise.resolve({ ok: false, error: pr.error, message: ERR[pr.error] || pr.error });
+      applyData(copy); optimistic = true;
+    }
+    pending++;
+    var p = queue.then(function () { return api(body); }).then(function (d) {
+      pending--;
+      if (pending === 0) applyData(d); // 마지막 응답만 화면에 반영 (그 사이 새로 누른 것을 덮어쓰지 않음)
+      return { ok: true, savedId: d.savedId, notice: d.notice };
+    }, function (e) {
+      pending--;
+      var res = fail(e);
+      if (optimistic || res.error === 'slot_full' || res.error === 'plan_not_found' || res.error === 'trash_not_found') { if (pending === 0) load(); }
+      return res;
+    });
+    queue = p;
+    return p;
   }
   function opAlert(body) { return op(body).then(function (r) { if (!r.ok) { alert(r.message); } return r; }); }
 
