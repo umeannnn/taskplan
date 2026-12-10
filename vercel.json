@@ -1,3 +1,27 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "taskplan-bboong.vercel.app"
+        }
+      ],
+      "destination": "https://sr-taskplan.vercel.app/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "taskplan-beryl.vercel.app"
+        }
+      ],
+      "destination": "https://sr-taskplan.vercel.app/:path*",
+      "permanent": false
+    }
+  ]
 }
