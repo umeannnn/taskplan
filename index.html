@@ -131,12 +131,19 @@
   #jPasteBtn small { display: block; font-size: 12px; font-weight: 400; color: var(--sub); margin-top: 3px; }
   #jPasteBtn:hover { background: color-mix(in srgb, var(--deploy) 12%, var(--card)); }
   #jPasteBox[open] #jPasteBtn { margin-bottom: 8px; }
+  #loginView { display: none; position: fixed; inset: 0; z-index: 100; background: var(--bg); align-items: center; justify-content: center; padding: 20px; }
+  #loginView .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 28px 26px; width: min(360px, 100%); text-align: center; }
+  #loginView h2 { margin: 0 0 6px; font-size: 18px; }
+  #gsiBtn { display: flex; justify-content: center; margin: 18px 0 8px; min-height: 44px; }
+  #userBox { display: none; align-items: center; gap: 8px; margin-left: auto; font-size: 12.5px; color: var(--sub); }
+  .memrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; }
   #jWarn { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
 </style>
 </head>
 <body>
 <header>
   <h1><img src="/favicon.svg" alt="" width="28" height="28" style="vertical-align:-6px;margin-right:8px;border-radius:7px">채용관 배포 캘린더</h1>
+  <div id="userBox"><span id="userEmail"></span><button id="memBtn" type="button" style="display:none;height:30px;padding:0 10px">멤버 관리</button><button id="logoutBtn" type="button" style="height:30px;padding:0 10px">로그아웃</button></div>
   <nav class="tabs">
     <button id="tabCal" class="on" type="button">배포 캘린더</button>
     <button id="tabJira" type="button">Jira 기획서 작성</button>
@@ -261,6 +268,23 @@
   <div id="pBox"></div>
 </div>
 
+<div id="loginView"><div class="box">
+  <img src="/favicon.svg" alt="" width="44" height="44" style="border-radius:11px">
+  <h2>채용관 배포 캘린더</h2>
+  <div class="hint">초대받은 구글 계정으로 로그인해 주세요.</div>
+  <div id="gsiBtn"></div>
+  <div id="loginMsg" class="hint"></div>
+</div></div>
+
+<dialog id="memDlg">
+  <h2>멤버 초대</h2>
+  <div class="hint">초대한 구글 계정으로만 접속할 수 있습니다. (구글 이메일 주소를 입력하세요)</div>
+  <div class="row"><input id="memEmail" type="text" placeholder="name@gmail.com" style="flex:1 1 200px"><button class="primary" id="memAdd" type="button">초대</button></div>
+  <div id="memMsg" class="hint"></div>
+  <div id="memList"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="memClose" type="button">닫기</button></div>
+</dialog>
+
 <dialog id="dlg">
   <form method="dialog" id="form">
     <h2>배포 요청 등록</h2>
@@ -344,6 +368,7 @@
   function load() {
     api().then(function (d) { state.local = false; $('banner').style.display = 'none'; applyData(d); })
       .catch(function (e) {
+        if (e && (e.error === 'unauthorized' || e.error === 'not_invited')) return; // 로그인 화면은 auth-ui 가 띄움
         state.local = true;
         $('banner').style.display = 'block';
         $('banner').textContent = '공용 저장소가 아직 연결되지 않아, 이 브라우저에만 저장됩니다. (연결되면 팀 전체가 같은 일정을 봅니다)';
@@ -356,6 +381,7 @@
     urgent_reason_required: '긴급배포는 사유(10자 이상)를 입력해야 합니다.',
     bad_date: '날짜를 확인해 주세요.', name_required: '채용관명을 입력해 주세요.', bad_type: '요청 구분을 선택해 주세요.',
     title_required: '제목을 입력해 주세요.', plan_not_found: '기획서를 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.',
+    unauthorized: '로그인이 만료되었습니다. 페이지를 새로고침해 로그인해 주세요.', not_invited: '이 계정은 초대되지 않았습니다.',
     step_order: '브랜치 요청일은 stg2 요청일보다 늦을 수 없습니다.', step_after_deploy: '배포일보다 늦은 날짜로는 옮길 수 없습니다.',
     not_business_day: '주말에는 요청할 수 없습니다.',
     trash_not_found: '휴지통에서 찾을 수 없습니다. 이미 복구되었거나 삭제되었을 수 있습니다.'
@@ -682,5 +708,6 @@
 </script>
 <script src="jira-ui.js"></script>
 <script src="plans-ui.js"></script>
+<script src="auth-ui.js"></script>
 </body>
 </html>

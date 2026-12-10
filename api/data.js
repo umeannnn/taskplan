@@ -5,6 +5,7 @@
 //   savePlan / deletePlan / restorePlan / purgePlan / emptyTrash
 
 const Store = require('../store-core.js');
+const Auth = require('./_auth.js');
 
 const KEY = 'taskplan-data.json';
 
@@ -44,6 +45,7 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({ error: 'storage_not_configured' });
   }
   try {
+    if (!(await Auth.requireUser(req, res))) return;
     const blob = await getBlob();
     const data = await load(blob);
     const purged = Store.purgeExpired(data, Date.now());

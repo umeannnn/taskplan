@@ -5,6 +5,7 @@
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  try { if (!(await require('./_auth.js').requireUser(req, res))) return; } catch (e) { return res.status(500).json({ error: 'server_error' }); }
   if (req.method !== 'GET') return res.status(405).json({ error: 'method_not_allowed' });
 
   const id = String(req.query.id || '');
