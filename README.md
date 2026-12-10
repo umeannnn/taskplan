@@ -34,7 +34,7 @@
 - 데이터 변경 규칙은 `store-core.js`(서버·브라우저 공용), 화면은 `plans-ui.js`.
 
 ## 로그인 (구글 계정 초대제)
-- Vercel 환경변수 `GOOGLE_CLIENT_ID`(구글 OAuth 웹 클라이언트 ID)를 넣으면 로그인이 필수가 됩니다. 없으면 기존처럼 열려 있습니다.
+- Firebase 로그인(권장): 환경변수 `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`(, 선택 `FIREBASE_AUTH_DOMAIN`)를 넣으면 로그인이 필수가 됩니다. 구글 OAuth 직접 연동은 `GOOGLE_CLIENT_ID`. 둘 다 없으면 기존처럼 열려 있습니다.
 - 관리자: `ADMIN_EMAILS`(쉼표 구분, 기본 youmeangg@gmail.com). 관리자는 화면 상단 "멤버 관리"에서 구글 이메일을 초대/취소합니다.
 - 초대 목록은 Blob(`taskplan-auth.json`)에 저장되며, 초대 취소는 서버 인스턴스별 캐시 때문에 최대 1분 뒤 반영됩니다.
 - 로그인 쿠키는 30일 유지, 서명 키는 서버 저장소 토큰에서 파생합니다. (`api/_auth.js`, `api/auth.js`, `api/members.js`, `auth-ui.js`)

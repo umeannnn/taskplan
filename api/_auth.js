@@ -10,7 +10,8 @@ const MEMBER_CACHE_MS = 60 * 1000;
 let blobModule = null;
 async function getBlob() { return blobModule || (blobModule = await import('@vercel/blob')); }
 
-const enabled = () => !!process.env.GOOGLE_CLIENT_ID;
+const firebaseOn = () => !!(process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_API_KEY);
+const enabled = () => !!process.env.GOOGLE_CLIENT_ID || firebaseOn();
 const admins = () => (process.env.ADMIN_EMAILS || 'youmeangg@gmail.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const normEmail = (s) => String(s || '').trim().toLowerCase();
 // 세션 서명 키: 서버에만 있는 저장소 토큰에서 파생 (별도 비밀값을 만들지 않아도 됨)
@@ -91,4 +92,33 @@ async function requireUser(req, res) {
   return a;
 }
 
-module.exports = { enabled, admins, normEmail, setSession, clearSession, loadMembers, saveMembers, roleOf, authorize, requireUser, sign, verify };
+// Firebase 로그인 ID 토큰 검증 (공개키로 서명 확인 — 별도 라이브러리 없이)
+let certCache = { at: 0, certs: null };
+async function firebaseCerts() {
+  if (certCache.certs && Date.now() - certCache.at < 3600e3) return certCache.certs;
+  const r = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+  if (!r.ok) throw new Error('certs_unavailable');
+  certCache = { at: Date.now(), certs: await r.json() };
+  return certCache.certs;
+}
+async function verifyFirebaseToken(idToken) {
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+    if (header.alg !== 'RS256') return null;
+    const pem = (await firebaseCerts())[header.kid];
+    if (!pem) return null;
+    const ok = crypto.createVerify('RSA-SHA256').update(parts[0] + '.' + parts[1]).verify(pem, Buffer.from(parts[2], 'base64url'));
+    if (!ok) return null;
+    const now = Date.now() / 1000;
+    if (payload.aud !== projectId || payload.iss !== 'https://securetoken.google.com/' + projectId) return null;
+    if (!(payload.exp > now) || !(payload.iat <= now + 300) || !payload.sub) return null;
+    if (!payload.email || payload.email_verified !== true) return null;
+    return normEmail(payload.email);
+  } catch (e) { return null; }
+}
+
+module.exports = { firebaseOn, verifyFirebaseToken, enabled, admins, normEmail, setSession, clearSession, loadMembers, saveMembers, roleOf, authorize, requireUser, sign, verify };
