@@ -4,6 +4,6 @@
   "private": true,
   "description": "채용관 배포 일정 캘린더",
   "dependencies": {
-    "@vercel/blob": "^1.0.0"
+    "@vercel/blob": "^2.9.0"
   }
 }

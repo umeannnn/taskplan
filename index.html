@@ -716,6 +716,9 @@
     TRASH_DAYS: S.TRASH_DAYS
   };
 
+  // 다른 사람이 바꾼 내용도 탭으로 돌아올 때마다 최신으로 맞춘다
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !state.local && pending === 0) load(); });
+
   buildRules();
   render();
   load();
