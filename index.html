@@ -140,6 +140,19 @@
   #userBox { display: none; align-items: center; gap: 8px; margin-left: auto; font-size: 12.5px; color: var(--sub); }
   .memrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; }
   #jWarn { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
+  @media (max-width: 700px) {
+    main { padding: 8px 6px 20px; }
+    .card { padding: 8px; }
+    .grid { gap: 2px; }
+    .cell { min-height: 100px; padding: 2px; gap: 2px; border-radius: 6px; }
+    .cell .d { font-size: 11px; }
+    .cell .d .hl { display: none; }
+    .cell .avail { font-size: 9px; }
+    .chip { font-size: 9.5px; line-height: 1.25; padding: 1px 3px; white-space: normal; overflow: hidden; }
+    .chip .pre, .chip .ck { display: none; }
+    .chip .tt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+    .more { font-size: 9px; }
+  }
 </style>
 </head>
 <body>
@@ -443,9 +456,9 @@
       .forEach(function (r) { byDate[r.date] = (byDate[r.date] || 0) + 1; rank[r.id] = byDate[r.date]; });
     state.requests.forEach(function (r) {
       var s = sched(r);
-      add(s.deploy.date, { step: 'deploy', cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, req: r });
-      add(s.stg2, { step: 'stg2', manual: s.stg2Manual, cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, req: r });
-      add(s.branch, { step: 'branch', manual: s.branchManual, cls: 'branch', layer: 'Branch', text: '브랜치 요청 · ' + r.title, req: r });
+      add(s.deploy.date, { step: 'deploy', cls: rank[r.id] >= 3 ? 'third' : r.kind === 'urgent' ? 'urgent' : 'deploy', layer: 'Deploy', text: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ' + r.title, pre: s.deploy.time + ' ' + TYPE_LABEL[r.kind] + '배포 · ', title: r.title, req: r });
+      add(s.stg2, { step: 'stg2', manual: s.stg2Manual, cls: 'stg2', layer: 'Stg2', text: 'stg2 요청 · ' + r.title, pre: 'stg2 요청 · ', title: r.title, req: r });
+      add(s.branch, { step: 'branch', manual: s.branchManual, cls: 'branch', layer: 'Branch', text: '브랜치 요청 · ' + r.title, pre: '브랜치 요청 · ', title: r.title, req: r });
     });
     return ev;
   }
@@ -473,7 +486,7 @@
         (showAvail && deployDay ? ' deployday' : '') + (hol || weekend ? ' off' : '');
       var list = (ev[d] || []).filter(function (e) { return show[e.layer]; });
       var chips = list.slice(0, 3).map(function (e) { var dn = isDone(e);
-        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + ' draggable="true" data-req="' + esc(e.req.id) + '" data-step="' + e.step + '"' + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + (e.manual ? '✎ ' : '') + esc(e.text) + '</div>'; }).join('');
+        return '<div class="chip ' + e.cls + (dn ? ' done' : '') + '"' + ' draggable="true" data-req="' + esc(e.req.id) + '" data-step="' + e.step + '"' + ' title="' + esc(e.text) + '"><span class="ck" data-id="' + esc(e.req.id) + '" data-step="' + e.step + '" data-done="' + (dn ? 1 : 0) + '">' + (dn ? '☑' : '☐') + '</span>' + (e.manual ? '✎ ' : '') + '<span class="pre">' + esc(e.pre) + '</span><span class="tt">' + esc(e.title) + '</span></div>'; }).join('');
       if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
       html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' +
         (hol ? '<span class="hl">' + esc(state.holidayMap[d]) + '</span>' : '') + '</div>' +
