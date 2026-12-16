@@ -1,37 +1,43 @@
 // 임시 점검용 (확인 후 삭제)
 const D = require('./data.js');
 const TOKEN = 'dx7Qm2vK9aLp4RtY';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 module.exports = async function (req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.query.k !== TOKEN) return res.status(404).end();
-  const I = D._internals; const raw = await I.getBlob();
-  let conflicts = 0, puts = 0;
-  const blob = Object.assign({}, raw, {
-    head: raw.head, get: raw.get,
-    put: async (k, b, o) => { puts++; try { return await raw.put(k, b, o); } catch (e) { conflicts++; throw e; } },
-  });
-  const KEY = 'taskplan-selftest-' + Date.now() + '.json';
-  const out = { seqMs: [], stale: 0, lostSeq: 0, errors: [] };
-  const t0 = Date.now();
+  const blob = await D._internals.getBlob();
+  const out = { round: [], fmt: null, newName: [], list: [] };
+  const base = 'taskplan-selftest-' + Date.now();
+  const text = async (r) => new Response(r.stream).text();
   try {
-    for (let i = 0; i < 12; i++) {
-      const s = Date.now(); const label = 's' + i;
-      await I.update(blob, (d) => { d.holidays.push({ date: '2027-01-01', label }); return { write: true }; }, KEY);
-      out.seqMs.push(Date.now() - s);
-      const r = await I.readOnly(blob, KEY);
-      if (!r.data.holidays.some((h) => h.label === label)) out.stale++;
+    // 1) 덮어쓰기 후 읽기가 최신이 되기까지 걸리는 시간, etag 표기 비교
+    const KEY = base + '.json';
+    await blob.put(KEY, JSON.stringify({ n: 0 }), { access: 'public', addRandomSuffix: false, contentType: 'application/json', cacheControlMaxAge: 60 });
+    for (let i = 1; i <= 4; i++) {
+      const t0 = Date.now();
+      const p = await blob.put(KEY, JSON.stringify({ n: i }), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
+      const putMs = Date.now() - t0; let fresh = -1, tries = 0, last = null;
+      while (Date.now() - t0 < 20000) {
+        tries++;
+        const [h, g] = await Promise.all([blob.head(KEY), blob.get(KEY, { access: 'public', useCache: false })]);
+        const j = JSON.parse(await text(g)); last = { n: j.n, headEtag: h.etag, getEtag: g.blob.etag, putEtag: p.etag };
+        if (j.n === i) { fresh = Date.now() - t0; break; }
+        await sleep(250);
+      }
+      out.round.push({ i, putMs, freshAfterMs: fresh, tries, last });
     }
-    const before = (await I.readOnly(blob, KEY)).data.holidays.length;
-    const cs = Date.now();
-    await Promise.all(Array.from({ length: 8 }, (_, i) => I.update(blob, (d) => { d.holidays.push({ date: '2027-01-01', label: 'c' + i }); return { write: true }; }, KEY)));
-    out.concMs = Date.now() - cs;
-    const after = (await I.readOnly(blob, KEY)).data.holidays.length;
-    out.seqCount = before; out.concAdded = after - before; out.concExpected = 8;
-    out.getMs = [];
-    for (let i = 0; i < 3; i++) { const s = Date.now(); await I.readOnly(blob, KEY); out.getMs.push(Date.now() - s); }
-  } catch (e) { out.errors.push(String(e && e.message || e)); }
-  try { await raw.del(raw.head ? (await raw.head(KEY)).url : KEY); } catch (e) { out.cleanup = String(e && e.message || e); }
-  out.puts = puts; out.putConflicts = conflicts; out.totalMs = Date.now() - t0;
-  out.region = process.env.VERCEL_REGION || '';
+    // 2) 새 이름으로 쓰고 바로 읽기 / 목록 조회
+    for (let i = 0; i < 4; i++) {
+      const name = base + '-new' + i + '.json'; const t0 = Date.now();
+      await blob.put(name, JSON.stringify({ i }), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
+      const putMs = Date.now() - t0; let ok = false, err = '';
+      try { const g = await blob.get(name, { access: 'public' }); ok = !!g && JSON.parse(await text(g)).i === i; } catch (e) { err = String(e.message || e); }
+      const l0 = Date.now(); const l = await blob.list({ prefix: base + '-new' }); const listMs = Date.now() - l0;
+      out.newName.push({ i, putMs, readOk: ok, err, listed: l.blobs.length, listMs });
+    }
+    // 정리
+    const all = await blob.list({ prefix: base });
+    await blob.del(all.blobs.map((b) => b.url));
+  } catch (e) { out.error = String(e && e.message || e); }
   res.status(200).json(out);
 };
