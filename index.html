@@ -24,6 +24,7 @@
   #hDate, #hLabel { height: 36px; }
   .fgrid > div, .f > div { min-width: 0; }
   .chip[draggable=true] { cursor: grab; }
+  #saving { position: fixed; right: 14px; bottom: 14px; z-index: 150; background: #1f2430; color: #fff; padding: 7px 12px; border-radius: 999px; font-size: 12.5px; display: none; opacity: .92; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; background: #1f2430; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; max-width: 90vw; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
   #toast.bad { background: #b91c1c; }
   .cell.dropok { outline: 2px dashed var(--ok); background: color-mix(in srgb, var(--ok) 18%, var(--card)); }
@@ -283,6 +284,7 @@
 </div>
 
 <div id="toast"></div>
+<div id="saving">저장 중… (끝날 때까지 새로고침하지 마세요)</div>
 <div id="loginView"><div class="box">
   <img src="/favicon.svg" alt="" width="44" height="44" style="border-radius:11px">
   <h2>채용관 배포 캘린더</h2>
@@ -367,7 +369,7 @@
 
   // ---- 저장소 ----
   function api(body) {
-    return fetch('/api/data', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+    return fetch('/api/data', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true } : {})
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); });
   }
   function localLoad() { var d; try { d = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) {} d = S.normalize(d); S.purgeExpired(d, Date.now()); return d; }
@@ -406,6 +408,8 @@
   // 서버 요청은 한 줄로 순서대로 보내서, 연속 클릭해도 서로 덮어쓰지 않는다.
   var OPTIMISTIC = { setDone: 1, moveStep: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1 };
   var queue = Promise.resolve(), pending = 0;
+  function savingUi() { var el = document.getElementById('saving'); if (el) el.style.display = pending > 0 ? 'block' : 'none'; }
+  window.addEventListener('beforeunload', function (e) { if (pending > 0) { e.preventDefault(); e.returnValue = ''; return ''; } });
   function fail(e, fallbackMsg) {
     var code = e && e.error || 'unknown';
     return { ok: false, error: code, message: ERR[code] || ('저장 실패: ' + (e && (e.message || e.error) || fallbackMsg || '알 수 없는 오류')) };
@@ -425,13 +429,13 @@
       if (pr.error) return Promise.resolve({ ok: false, error: pr.error, message: ERR[pr.error] || pr.error });
       applyData(copy); optimistic = true;
     }
-    pending++;
+    pending++; savingUi();
     var p = queue.then(function () { return api(body); }).then(function (d) {
-      pending--;
+      pending--; savingUi();
       if (pending === 0) applyData(d); // 마지막 응답만 화면에 반영 (그 사이 새로 누른 것을 덮어쓰지 않음)
       return { ok: true, savedId: d.savedId, notice: d.notice };
     }, function (e) {
-      pending--;
+      pending--; savingUi();
       var res = fail(e);
       if (optimistic || res.error === 'slot_full' || res.error === 'plan_not_found' || res.error === 'trash_not_found') { if (pending === 0) load(); }
       return res;

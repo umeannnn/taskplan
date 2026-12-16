@@ -22,23 +22,30 @@ function isNotFound(e) {
 // 쓰기 조건(ifMatch)에 쓰는 etag 는 저장 API(head)가 알려 주는 값을 쓰고, 내용은 원본에서 직접 읽는다.
 // 읽는 동안 파일이 바뀌었거나(앞뒤 etag 불일치) 오래된 내용을 받았으면(내용 etag 불일치) 다시 읽는다.
 async function readFresh(blob) {
-  let fallback = null;
-  for (let i = 0; i < 5; i++) {
-    let h1;
-    try { h1 = await blob.head(KEY); } catch (e) { if (isNotFound(e)) return { data: Store.normalize({}), etag: null }; throw e; }
-    const r = await blob.get(KEY, { access: 'public', useCache: false });
-    if (!r || !r.stream) return { data: Store.normalize({}), etag: null };
+  for (let i = 0; i < 10; i++) {
+    // 버전 확인(head)과 내용 읽기(get, 원본 직접)를 동시에 해서 빠르게
+    const [hr, r] = await Promise.all([
+      blob.head(KEY).then(function (h) { return { h: h }; }, function (e) { return { e: e }; }),
+      blob.get(KEY, { access: 'public', useCache: false }).then(function (x) { return { r: x }; }, function (e) { return { e: e }; }),
+    ]);
+    if (hr.e) { if (isNotFound(hr.e)) return { data: Store.normalize({}), etag: null }; throw hr.e; }
+    if (r.e) { if (isNotFound(r.e)) return { data: Store.normalize({}), etag: null }; throw r.e; }
+    if (!r.r || !r.r.stream) return { data: Store.normalize({}), etag: null };
     let json = {};
-    try { json = JSON.parse(await new Response(r.stream).text()); } catch (e) { throw new Error('data_unreadable'); }
-    let h2 = h1;
-    try { h2 = await blob.head(KEY); } catch (e) { /* 다시 시도 */ }
-    const got = { data: Store.normalize(json), etag: h1.etag };
-    if (h2.etag !== h1.etag) continue;
-    if (normTag(r.blob && r.blob.etag) === normTag(h1.etag)) return got;
-    fallback = got; // etag 표기가 달라 비교가 안 되는 경우를 대비해 마지막 값을 기억
-    await new Promise(function (ok) { setTimeout(ok, 80 * (i + 1)); });
+    try { json = JSON.parse(await new Response(r.r.stream).text()); } catch (e) { throw new Error('data_unreadable'); }
+    const got = { data: Store.normalize(json), etag: hr.h.etag };
+    if (normTag(r.r.blob && r.r.blob.etag) === normTag(hr.h.etag)) return got; // 버전 일치: 확실히 최신
+    // 버전이 다름(읽는 사이 바뀜, 또는 표기 방식 차이): head → get → head 순서로 다시 읽어, 앞뒤 버전이 같으면 사용
+    try {
+      const a1 = await blob.head(KEY);
+      const g = await blob.get(KEY, { access: 'public', useCache: false });
+      if (!g || !g.stream) return { data: Store.normalize({}), etag: null };
+      const j2 = JSON.parse(await new Response(g.stream).text());
+      const a2 = await blob.head(KEY);
+      if (a1.etag === a2.etag) return { data: Store.normalize(j2), etag: a1.etag };
+    } catch (e) { if (isNotFound(e)) return { data: Store.normalize({}), etag: null }; }
+    await new Promise(function (ok) { setTimeout(ok, 30 + Math.random() * 60 * (i + 1)); });
   }
-  if (fallback) return fallback;
   throw new Error('read_unstable');
 }
 
