@@ -49,6 +49,14 @@ async function readFresh(blob) {
   throw new Error('read_unstable');
 }
 
+async function readOnly(blob) {
+  try {
+    const r = await blob.get(KEY, { access: 'public', useCache: false });
+    if (!r || !r.stream) return { data: Store.normalize({}) };
+    return { data: Store.normalize(JSON.parse(await new Response(r.stream).text())) };
+  } catch (e) { if (isNotFound(e)) return { data: Store.normalize({}) }; throw e; }
+}
+
 function isConflict(e) {
   const n = e && (e.name || (e.constructor && e.constructor.name)) || '';
   return /PreconditionFailed/i.test(n) || /precondition|already exists/i.test(String(e && e.message || ''));
@@ -85,7 +93,7 @@ async function handler(req, res) {
     const blob = await getBlob();
 
     if (req.method === 'GET') {
-      const cur = await readFresh(blob);
+      const cur = await readOnly(blob); // 읽기만 할 때는 버전 확인 없이 한 번만 읽는다
       if (Store.purgeExpired(cur.data, Date.now())) {
         const u = await update(blob, function (d) { return { write: Store.purgeExpired(d, Date.now()), result: null }; });
         return res.status(200).json(u.data);

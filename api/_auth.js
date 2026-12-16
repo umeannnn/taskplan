@@ -50,16 +50,13 @@ async function loadMembers(force) {
   const blob = await getBlob();
   let list = [];
   try {
-    if (!cache.url) {
-      const { blobs } = await blob.list({ prefix: AUTH_KEY, limit: 1 });
-      if (blobs.length) cache.url = blobs[0].url;
-    }
-    if (cache.url) {
-      const r = await fetch(cache.url + '?t=' + Date.now(), { cache: 'no-store' });
-      if (r.ok) list = ((await r.json()).members || []).map((m) => ({ email: normEmail(m.email), addedAt: m.addedAt, addedBy: m.addedBy }));
-    }
-  } catch (e) { if (cache.list) return cache.list; throw e; }
-  cache = { at: Date.now(), list, url: cache.url };
+    const r = await blob.get(AUTH_KEY, { access: 'public', useCache: false });
+    if (r && r.stream) list = (JSON.parse(await new Response(r.stream).text()).members || []).map((m) => ({ email: normEmail(m.email), addedAt: m.addedAt, addedBy: m.addedBy }));
+  } catch (e) {
+    const nf = /NotFound/i.test(String(e && e.name)) || /not found|does not exist/i.test(String(e && e.message || ''));
+    if (!nf) { if (cache.list) return cache.list; throw e; }
+  }
+  cache = { at: Date.now(), list, url: null };
   return list;
 }
 async function saveMembers(list) {

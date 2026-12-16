@@ -7,6 +7,10 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="theme-color" content="#2563eb">
+<script>
+// 스크립트가 다 읽히기 전에 데이터 요청부터 시작해서 기다리는 시간을 줄인다
+window.__early = fetch('/api/data').then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).catch(function () { return null; });
+</script>
 <style>
   :root {
     color-scheme: light;
@@ -382,10 +386,23 @@
     listeners.forEach(function (f) { try { f(); } catch (e) {} });
   }
 
+  var LS_CACHE = 'taskplan-cache-v1';
+  function cacheRead() { try { var c = JSON.parse(localStorage.getItem(LS_CACHE)); return c && c.requests ? c : null; } catch (e) { return null; } }
+  function cacheWrite(d) { try { localStorage.setItem(LS_CACHE, JSON.stringify(d)); } catch (e) {} }
+  function cacheClear() { try { localStorage.removeItem(LS_CACHE); } catch (e) {} }
+  var firstLoad = true;
   function load() {
-    api().then(function (d) { state.local = false; $('banner').style.display = 'none'; applyData(d); })
+    var p;
+    if (firstLoad && window.__early) { p = window.__early.then(function (x) { if (!x) throw {}; if (!x.ok) throw x.j; return x.j; }); }
+    else p = api();
+    if (firstLoad) { var c = cacheRead(); if (c && !state.requests.length) { state.local = false; applyData(c); } } // 저장해 둔 마지막 화면을 먼저 보여준다
+    firstLoad = false;
+    p.then(function (d) { if (pending > 0) return; state.local = false; $('banner').style.display = 'none'; cacheWrite(d); applyData(d); })
       .catch(function (e) {
-        if (e && (e.error === 'unauthorized' || e.error === 'not_invited')) return; // 로그인 화면은 auth-ui 가 띄움
+        if (e && (e.error === 'unauthorized' || e.error === 'not_invited')) { cacheClear(); return; } // 로그인 화면은 auth-ui 가 띄움
+        if (cacheRead() && state.requests.length && e && e.error !== 'storage_not_configured') { // 서버 연결이 잠깐 안 될 때는 마지막 화면을 유지
+          $('banner').style.display = 'block'; $('banner').textContent = '서버에 연결하지 못해 마지막으로 불러온 내용을 보여주고 있습니다. 잠시 후 새로고침해 주세요.'; return;
+        }
         state.local = true;
         $('banner').style.display = 'block';
         $('banner').textContent = '공용 저장소가 아직 연결되지 않아, 이 브라우저에만 저장됩니다. (연결되면 팀 전체가 같은 일정을 봅니다)';
@@ -432,7 +449,7 @@
     pending++; savingUi();
     var p = queue.then(function () { return api(body); }).then(function (d) {
       pending--; savingUi();
-      if (pending === 0) applyData(d); // 마지막 응답만 화면에 반영 (그 사이 새로 누른 것을 덮어쓰지 않음)
+      if (pending === 0) { cacheWrite(d); applyData(d); } // 마지막 응답만 화면에 반영 (그 사이 새로 누른 것을 덮어쓰지 않음)
       return { ok: true, savedId: d.savedId, notice: d.notice };
     }, function (e) {
       pending--; savingUi();

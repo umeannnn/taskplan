@@ -95,7 +95,7 @@
   $('memEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('memAdd').click(); } });
   $('memClose').addEventListener('click', function () { $('memDlg').close(); });
   $('memBtn').addEventListener('click', openMembers);
-  $('logoutBtn').addEventListener('click', function () { post('/api/auth', { op: 'logout' }).then(function () { location.reload(); }); });
+  $('logoutBtn').addEventListener('click', function () { try { localStorage.removeItem('taskplan-cache-v1'); } catch (e) {} post('/api/auth', { op: 'logout' }).then(function () { location.reload(); }); });
 
   // ---- 시작: 로그인 상태 확인 ----
   fetch('/api/auth').then(function (r) { return r.json(); }).then(function (info) {
