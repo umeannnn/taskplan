@@ -14,7 +14,7 @@
 
   function normalize(d) {
     d = d || {};
-    return { requests: d.requests || [], holidays: d.holidays || [], plans: d.plans || [], trash: d.trash || [] };
+    return { requests: d.requests || [], holidays: d.holidays || [], plans: d.plans || [], trash: d.trash || [], applied: d.applied || [] };
   }
 
   // 휴지통에 30일이 지난 항목을 제거. 변경이 있으면 true
