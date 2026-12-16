@@ -26,14 +26,30 @@ module.exports = async function (req, res) {
       }
       out.round.push({ i, putMs, freshAfterMs: fresh, tries, last });
     }
-    // 2) 새 이름으로 쓰고 바로 읽기 / 목록 조회
-    for (let i = 0; i < 4; i++) {
-      const name = base + '-new' + i + '.json'; const t0 = Date.now();
-      await blob.put(name, JSON.stringify({ i }), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
-      const putMs = Date.now() - t0; let ok = false, err = '';
-      try { const g = await blob.get(name, { access: 'public' }); ok = !!g && JSON.parse(await text(g)).i === i; } catch (e) { err = String(e.message || e); }
-      const l0 = Date.now(); const l = await blob.list({ prefix: base + '-new' }); const listMs = Date.now() - l0;
-      out.newName.push({ i, putMs, readOk: ok, err, listed: l.blobs.length, listMs });
+    // 2) ifMatch 로 덮어쓴 뒤 읽기
+    out.cond = [];
+    for (let i = 10; i < 16; i++) {
+      const h0 = await blob.head(KEY); const t0 = Date.now();
+      let p, err = '';
+      try { p = await blob.put(KEY, JSON.stringify({ n: i }), { access: 'public', addRandomSuffix: false, ifMatch: h0.etag, contentType: 'application/json', cacheControlMaxAge: 60 }); } catch (e) { err = String(e.message || e); }
+      const putMs = Date.now() - t0; let fresh = -1, tries = 0, raw = '';
+      while (!err && Date.now() - t0 < 15000) {
+        tries++;
+        const g = await blob.get(KEY, { access: 'public', useCache: false }); raw = await text(g);
+        let j = null; try { j = JSON.parse(raw); } catch (e) { j = { n: 'UNPARSEABLE:' + raw.slice(0, 40) }; }
+        if (j.n === i) { fresh = Date.now() - t0; break; }
+        out.cond.push({ i, sawN: j.n, afterMs: Date.now() - t0 });
+        await sleep(300);
+      }
+      out.cond.push({ i, putMs, freshAfterMs: fresh, tries, err });
+    }
+    // 3) update() 과 같은 흐름(읽기→ifMatch 쓰기) 연속 실행 후 즉시 읽기
+    out.flow = [];
+    for (let i = 0; i < 6; i++) {
+      const t0 = Date.now(); const label = 'f' + i;
+      await D._internals.update(blob, (d) => { d.holidays.push({ date: '2027-01-01', label }); return { write: true }; }, KEY);
+      const ms = Date.now() - t0; const r = await D._internals.readOnly(blob, KEY);
+      out.flow.push({ i, ms, seen: r.data.holidays.some((h) => h.label === label), count: r.data.holidays.length });
     }
     // 정리
     const all = await blob.list({ prefix: base });
