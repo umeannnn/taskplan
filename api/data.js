@@ -6,6 +6,8 @@
 
 const Store = require('../store-core.js');
 const Auth = require('./_auth.js');
+let waitUntil = null;
+try { waitUntil = require('@vercel/functions').waitUntil; } catch (e) { /* 로컬 테스트 등 */ }
 
 const DATA_KEY = 'taskplan-data.json';
 const KEY = DATA_KEY;
@@ -36,22 +38,35 @@ async function readOnly(blob, KEY) {
 //    최신 내용 위에 같은 변경을 다시 적용한다. 같은 변경이 두 번 들어가지 않도록 요청 번호(opId)를 기록해 둔다.
 //  - 같은 서버 인스턴스에서 동시에 들어온 저장은 한 줄로 세워서 처리한다.
 let chain = Promise.resolve();
-function update(blob, fn, KEY) {
-  const run = process.env.TASKPLAN_NO_MUTEX ? doUpdate(blob, fn, KEY) : chain.then(() => doUpdate(blob, fn, KEY));
+let writeSeq = 0; // 이 인스턴스에서 일어난 저장 순번 (뒤에 다른 저장이 이어졌으면 확인을 건너뛴다)
+function update(blob, fn, KEY, opts) {
+  const run = process.env.TASKPLAN_NO_MUTEX ? doUpdate(blob, fn, KEY, opts) : chain.then(() => doUpdate(blob, fn, KEY, opts));
   chain = run.then(() => {}, () => {});
   return run;
 }
-async function doUpdate(blob, fn, KEY) {
+async function doUpdate(blob, fn, KEY, opts) {
   let last = null;
   for (let attempt = 0; attempt < 6; attempt++) {
     const cur = await readOnly(blob, KEY);
     const out = fn(cur.data);
     last = { data: cur.data, result: out.result };
     if (!out.write) return last;
+    const mySeq = ++writeSeq;
     const put = await blob.put(KEY, JSON.stringify(cur.data), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
-    let h = null;
-    try { h = await blob.head(KEY); } catch (e) { /* 확인 못 하면 저장된 것으로 본다 */ }
-    if (!h || !put || h.etag === put.etag) return last;
+    const verify = async () => {
+      let h = null;
+      try { h = await blob.head(KEY); } catch (e) { /* 확인 못 하면 저장된 것으로 본다 */ }
+      return !h || !put || h.etag === put.etag;
+    };
+    if (opts && opts.defer && attempt === 0) {
+      // 응답을 먼저 보내고 확인은 뒤에서: 다른 저장과 겹쳤다면 최신 내용 위에 같은 변경을 다시 적용한다 (opId 로 중복 방지)
+      opts.defer((async () => {
+        if (!process.env.TASKPLAN_NO_MUTEX && mySeq !== writeSeq) return; // 곧바로 이어진 저장이 최신 내용을 읽고 쓰므로 확인 불필요
+        if (!(await verify())) await doUpdate(blob, fn, KEY, null);
+      })().catch(() => {}));
+      return last;
+    }
+    if (await verify()) return last;
     await sleep(30 + Math.random() * 150 * (attempt + 1));
   }
   return last;
@@ -89,7 +104,7 @@ async function handler(req, res) {
       const r = Store.applyOp(d, body, Date.now());
       if (!r.error && opId) { d.applied.push({ id: opId, sid: r.savedId || '', nt: r.notice || '' }); d.applied = d.applied.slice(-60); }
       return { write: !r.error, result: r };
-    }, DATA_KEY);
+    }, DATA_KEY, { defer: waitUntil ? function (pr) { waitUntil(pr); } : null });
     const r = u.result;
     if (r.error) return res.status(r.status || 400).json({ error: r.error });
     const outData = Object.assign({}, u.data, { savedId: r.savedId || '', notice: r.notice || '' }); delete outData.applied;
