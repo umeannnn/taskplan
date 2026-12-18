@@ -82,6 +82,7 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   .chip.third { background: #fee2e2; color: #dc2626; font-weight: 700; }
   .chip.report { background: #0d9488; }
   .chip.report.result { background: #b45309; }
+  .chip.report.extra { background: #4f46e5; }
   .chip.stg2 { background: var(--stg2); }
   .chip.branch { background: var(--branch); }
   .more { font-size: 10.5px; color: var(--sub); }
@@ -167,8 +168,8 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   <h1><img src="/favicon.svg" alt="" width="28" height="28" style="vertical-align:-6px;margin-right:8px;border-radius:7px">채용관 캘린더</h1>
   <div id="userBox"><span id="userEmail"></span><button id="memBtn" type="button" style="display:none;height:30px;padding:0 10px">멤버 관리</button><button id="logoutBtn" type="button" style="height:30px;padding:0 10px">로그아웃</button></div>
   <nav class="tabs">
-    <button id="tabCal" class="on" type="button">배포 캘린더</button>
     <button id="tabReport" type="button">보고서 캘린더</button>
+    <button id="tabCal" class="on" type="button">배포 캘린더</button>
     <button id="tabJira" type="button">Jira 기획서 작성</button>
     <button id="tabPlans" type="button">기획서 리스트</button>
   </nav>
@@ -232,6 +233,7 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
     <div class="legend">
       <label style="cursor:default"><span class="dot" style="background:#0d9488"></span>보고서 작성 (운영기간 중 매월 2일)</label>
       <label style="cursor:default"><span class="dot" style="background:#b45309"></span>결과보고서 작성 (마감일 + 5영업일)</label>
+      <label style="cursor:default"><span class="dot" style="background:#4f46e5"></span>직접 만든 반복 일정</label>
     </div>
     <div class="grid" id="repDow"></div>
     <div class="grid" id="repGrid"></div>
@@ -249,6 +251,23 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
         </div>
         <div class="hint">운영기간 안의 매월 2일에 보고서 작성 일정이, 마감일 + 5영업일에 결과보고서 작성 일정이 자동으로 생깁니다. 영업일이 아니면 바로 다음 영업일로 잡힙니다.</div>
         <div class="row"><button class="primary" id="rSave" type="button">등록</button><button id="rCancel" type="button" style="display:none">취소</button></div>
+      </section>
+      <section>
+        <h3 id="xFormTitle">반복 일정 추가 <span style="font-weight:400;color:var(--sub);font-size:12px">(추가로 제공할 데이터 등)</span></h3>
+        <div class="f"><label>채용관</label><select id="xHall"></select></div>
+        <div class="f"><label>일정 이름</label><input id="xName" maxlength="100" placeholder="예) 지원자 현황 데이터 전달"></div>
+        <div class="row f">
+          <div style="flex:1 1 90px"><label>반복</label><select id="xFreq"><option value="weekly">매주</option><option value="monthly">매월</option><option value="once">한 번만</option></select></div>
+          <div style="flex:1 1 70px" id="xIntBox"><label id="xIntLabel">간격</label><select id="xInt"></select></div>
+        </div>
+        <div class="row f">
+          <div style="flex:1 1 100px" id="xWeekBox"><label>요일</label><select id="xWeekday"><option value="1">월요일</option><option value="2">화요일</option><option value="3">수요일</option><option value="4">목요일</option><option value="5">금요일</option></select></div>
+          <div style="flex:1 1 100px" id="xDomBox"><label>일자</label><select id="xDom"></select></div>
+          <div style="flex:1 1 130px" id="xDateBox"><label>날짜</label><input type="date" id="xDate"></div>
+        </div>
+        <div class="f"><label>영업일이 아니면</label><select id="xShift"><option value="next">다음 영업일로</option><option value="prev">이전 영업일로</option><option value="none">그대로 두기</option></select></div>
+        <div class="hint" id="xHint">채용관 운영기간 안에서만 반복됩니다. 간격은 운영 시작일 기준으로 셉니다.</div>
+        <div class="row"><button class="primary" id="xSave" type="button">추가</button><button id="xCancel" type="button" style="display:none">취소</button></div>
       </section>
     </div>
   </aside>

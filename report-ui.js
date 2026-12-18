@@ -6,9 +6,9 @@
 (function () {
   var C = window.TaskplanCal, R = window.TaskplanRules, S = C.state;
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
-  var KIND = { m: { label: '보고서 작성', cls: 'report', color: '#0d9488' }, r: { label: '결과보고서 작성', cls: 'report result', color: '#b45309' } };
+  var KIND = { m: { label: '보고서 작성', cls: 'report', color: '#0d9488' }, r: { label: '결과보고서 작성', cls: 'report result', color: '#b45309' }, x: { label: '', cls: 'report extra', color: '#4f46e5' } };
   var view = (function () { var t = C.todayStr(); return { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; })();
-  var selected = null, editId = null, toastT = null;
+  var selected = null, editId = null, editItem = null, toastT = null;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -26,7 +26,42 @@
       m++; if (m > 11) { m = 0; y++; }
     }
     out.push({ kind: 'r', natural: C.addBusinessDays(h.end, 5) });
+    (h.items || []).forEach(function (it) {
+      itemDates(it, h).forEach(function (d) { out.push({ kind: 'x', item: it, natural: d }); });
+    });
     return out;
+  }
+
+  function shiftDate(d, how) {
+    if (how === 'none' || C.isBusinessDay(d)) return d;
+    if (how === 'prev') { for (var i = 0; i < 14 && !C.isBusinessDay(d); i++) d = R.addDays(d, -1); return d; }
+    return C.nextBusinessDay(d);
+  }
+  function daysIn(y, m) { return new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); }
+  // 직접 만든 반복 일정의 날짜들 (채용관 운영기간 안, 간격은 운영 시작일 기준)
+  function itemDates(it, h) {
+    var out = [], d;
+    if (it.freq === 'once') { return it.date ? [shiftDate(it.date, it.shift)] : []; }
+    if (it.freq === 'weekly') {
+      d = h.start; while (R.parse(d).getUTCDay() !== it.weekday) d = R.addDays(d, 1);
+      for (var n = 0; n < 500 && d <= h.end; n++, d = R.addDays(d, 7 * (it.interval || 1))) out.push(shiftDate(d, it.shift));
+      return out;
+    }
+    var a = R.parse(h.start), y = a.getUTCFullYear(), m = a.getUTCMonth();
+    for (var k = 0; k < 600; k += (it.interval || 1)) {
+      var yy = y + Math.floor((m + k) / 12), mm = (m + k) % 12;
+      var dom = it.dom === 0 ? daysIn(yy, mm) : Math.min(it.dom, daysIn(yy, mm));
+      d = yy + '-' + pad(mm + 1) + '-' + pad(dom);
+      if (d > h.end) break;
+      if (d >= h.start) out.push(shiftDate(d, it.shift));
+    }
+    return out;
+  }
+  function ruleText(it) {
+    var sh = it.shift === 'prev' ? ' · 영업일 아니면 이전 영업일' : it.shift === 'none' ? ' · 날짜 그대로' : '';
+    if (it.freq === 'once') return '한 번 · ' + it.date + sh;
+    if (it.freq === 'weekly') return (it.interval > 1 ? it.interval + '주마다 ' : '매주 ') + DOW[it.weekday] + '요일' + sh;
+    return (it.interval > 1 ? it.interval + '개월마다 ' : '매월 ') + (it.dom === 0 ? '말일' : it.dom + '일') + sh;
   }
 
   // from~to 사이에 보이는 모든 일정 (이동한 회차는 옮긴 날짜 기준)
@@ -34,14 +69,15 @@
     var st = S.reportState || { done: {}, moved: {} }, out = [];
     (S.halls || []).forEach(function (h) {
       hallSchedule(h).forEach(function (o) {
-        var ref = o.kind + ':' + o.natural, key = h.id + '|' + ref, shown = st.moved[key] || o.natural;
+        var ref = (o.kind === 'x' ? 'x' + o.item.id : o.kind) + ':' + o.natural, key = h.id + '|' + ref, shown = st.moved[key] || o.natural;
         if (shown < from || shown > to) return;
-        out.push({ h: h, kind: o.kind, ref: ref, key: key, natural: o.natural, date: shown, moved: !!st.moved[key], done: st.done[key] || '' });
+        out.push({ h: h, kind: o.kind, item: o.item, ref: ref, key: key, natural: o.natural, date: shown, moved: !!st.moved[key], done: st.done[key] || '' });
       });
     });
     return out;
   }
-  function label(o) { return KIND[o.kind].label + ' · ' + o.h.name; }
+  function kindLabel(o) { return o.kind === 'x' ? o.item.name : KIND[o.kind].label; }
+  function label(o) { return kindLabel(o) + ' · ' + o.h.name; }
 
   // ---- 렌더 ----
   function render() {
@@ -60,7 +96,7 @@
       var chips = list.slice(0, 3).map(function (o) {
         return '<div class="chip ' + KIND[o.kind].cls + (o.done ? ' done' : '') + '" draggable="true" data-key="' + esc(o.key) + '" title="' + esc(label(o)) + '">' +
           '<span class="ck" data-key="' + esc(o.key) + '" data-done="' + (o.done ? 1 : 0) + '">' + (o.done ? '☑' : '☐') + '</span>' + (o.moved ? '✎ ' : '') +
-          '<span class="pre">' + esc(KIND[o.kind].label + ' · ') + '</span><span class="tt">' + esc(o.h.name) + '</span></div>';
+          '<span class="pre">' + esc(kindLabel(o) + ' · ') + '</span><span class="tt">' + esc(o.h.name) + '</span></div>';
       }).join('');
       if (list.length > 3) chips += '<div class="more">+' + (list.length - 3) + '건 더보기</div>';
       html += '<div class="' + cls + '" data-d="' + d + '"><div class="d"><span>' + R.parse(d).getUTCDate() + '</span>' + (hol ? '<span class="hl">' + esc(hol) + '</span>' : '') + '</div>' + chips + '</div>';
@@ -89,17 +125,81 @@
     $('repList').innerHTML = hs.length ? hs.map(function (h) {
       var sc = hallSchedule(h), res = sc.filter(function (o) { return o.kind === 'r'; })[0];
       return '<div class="item"><div class="t">' + esc(h.name) + '</div><div class="m">운영기간 ' + esc(h.start) + ' ~ ' + esc(h.end) + '</div>' +
-        '<div class="m">보고서 작성 ' + (sc.length - 1) + '회 · 결과보고서 ' + esc(C.fmt(res.natural)) + '</div>' +
+        '<div class="m">보고서 작성 ' + sc.filter(function (o) { return o.kind === 'm'; }).length + '회 · 결과보고서 ' + esc(C.fmt(res.natural)) + '</div>' +
+        (h.items || []).map(function (it) {
+          return '<div class="m" style="margin-top:4px">▸ <b>' + esc(it.name) + '</b> · ' + esc(ruleText(it)) +
+            ' <button class="xedit" data-h="' + esc(h.id) + '" data-i="' + esc(it.id) + '" type="button" style="height:24px;padding:0 8px;font-size:12px">수정</button>' +
+            ' <button class="danger xdel" data-h="' + esc(h.id) + '" data-i="' + esc(it.id) + '" type="button" style="height:24px;padding:0 8px;font-size:12px">삭제</button></div>';
+        }).join('') +
         '<div style="margin-top:6px" class="row"><button class="redit" data-id="' + esc(h.id) + '" type="button">수정</button><button class="danger rdel" data-id="' + esc(h.id) + '" type="button">삭제</button></div></div>';
     }).join('') : '<div class="empty">등록된 채용관이 없습니다. 아래에서 채용관명과 운영기간을 등록해 주세요.</div>';
   }
+
+  // ---- 반복 일정 폼 ----
+  function fillHalls(keep) {
+    var hs = S.halls || [];
+    $('xHall').innerHTML = hs.length ? hs.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.name) + '</option>'; }).join('') : '<option value="">먼저 채용관을 등록해 주세요</option>';
+    if (keep && hs.some(function (h) { return h.id === keep; })) $('xHall').value = keep;
+  }
+  function xFormFreq() {
+    var f = $('xFreq').value;
+    $('xWeekBox').style.display = f === 'weekly' ? '' : 'none';
+    $('xDomBox').style.display = f === 'monthly' ? '' : 'none';
+    $('xDateBox').style.display = f === 'once' ? '' : 'none';
+    $('xIntBox').style.display = f === 'once' ? 'none' : '';
+    var n = f === 'weekly' ? 8 : 12, o = '';
+    for (var i = 1; i <= n; i++) o += '<option value="' + i + '">' + (i === 1 ? (f === 'weekly' ? '매주' : '매월') : i + (f === 'weekly' ? '주마다' : '개월마다')) + '</option>';
+    var cur = $('xInt').value; $('xInt').innerHTML = o; if (cur && Number(cur) <= n) $('xInt').value = cur;
+    $('xIntLabel').textContent = f === 'weekly' ? '몇 주마다' : '몇 개월마다';
+  }
+  function xReset() {
+    editItem = null; $('xName').value = ''; $('xFreq').value = 'weekly'; $('xWeekday').value = '1'; $('xDom').value = '0'; $('xDate').value = ''; $('xShift').value = 'next';
+    $('xSave').textContent = '추가'; $('xCancel').style.display = 'none'; $('xHall').disabled = false; xFormFreq(); $('xInt').value = '1';
+  }
+  function xStart(hid, iid) {
+    var h = (S.halls || []).filter(function (x) { return x.id === hid; })[0];
+    var it = h && (h.items || []).filter(function (x) { return x.id === iid; })[0]; if (!it) return;
+    editItem = { hallId: hid, itemId: iid }; fillHalls(hid); $('xHall').value = hid; $('xHall').disabled = true;
+    $('xName').value = it.name; $('xFreq').value = it.freq; xFormFreq();
+    if (it.freq === 'weekly') { $('xWeekday').value = String(it.weekday); $('xInt').value = String(it.interval || 1); }
+    if (it.freq === 'monthly') { $('xDom').value = String(it.dom); $('xInt').value = String(it.interval || 1); }
+    if (it.freq === 'once') $('xDate').value = it.date;
+    $('xShift').value = it.shift || 'next'; $('xSave').textContent = '수정 저장'; $('xCancel').style.display = '';
+    $('xName').focus();
+  }
+  $('xFreq').addEventListener('change', xFormFreq);
+  $('xCancel').addEventListener('click', xReset);
+  $('xSave').addEventListener('click', function () {
+    var hid = $('xHall').value, name = $('xName').value.trim(), f = $('xFreq').value;
+    if (!hid) { toast('먼저 채용관을 등록해 주세요.', true); return; }
+    if (!name) { toast('일정 이름을 입력해 주세요.', true); return; }
+    var item = { name: name, freq: f, shift: $('xShift').value };
+    if (f === 'weekly') { item.weekday = Number($('xWeekday').value); item.interval = Number($('xInt').value); }
+    if (f === 'monthly') { item.dom = Number($('xDom').value); item.interval = Number($('xInt').value); }
+    if (f === 'once') { item.date = $('xDate').value; if (!item.date) { toast('날짜를 선택해 주세요.', true); return; } }
+    var body = editItem ? { op: 'updateHallItem', hallId: editItem.hallId, itemId: editItem.itemId, item: item } : { op: 'addHallItem', hallId: hid, item: item };
+    C.op(body).then(function (r) {
+      if (!r.ok) { toast(r.message, true); return; }
+      var h = (S.halls || []).filter(function (x) { return x.id === hid; })[0];
+      if (h) { var d = R.parse(h.start > C.todayStr() ? h.start : C.todayStr()); view = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; }
+      xReset(); fillHalls(hid); render();
+    });
+  });
+  $('repList').addEventListener('click', function (e) {
+    var xe = e.target.closest && e.target.closest('.xedit');
+    if (xe) { xStart(xe.getAttribute('data-h'), xe.getAttribute('data-i')); return; }
+    var xd = e.target.closest && e.target.closest('.xdel');
+    if (xd && confirm('이 반복 일정을 삭제할까요? 완료 표시도 함께 사라집니다.')) C.op({ op: 'deleteHallItem', hallId: xd.getAttribute('data-h'), itemId: xd.getAttribute('data-i') }).then(function (r) { if (!r.ok) toast(r.message, true); });
+  });
+  var xdom = '<option value="0">말일</option>'; for (var xi = 1; xi <= 31; xi++) xdom += '<option value="' + xi + '">' + xi + '일</option>';
+  $('xDom').innerHTML = xdom;
 
   // ---- 이동·완료 ----
   function split(key) { var i = key.indexOf('|'); return { id: key.slice(0, i), ref: key.slice(i + 1) }; }
   function doMove(key, to) {
     var k = split(key);
     if (to && !C.isBusinessDay(to)) { toast('옮길 수 없습니다: 주말·공휴일에는 옮길 수 없습니다.', true); return; }
-    if (to) { selected = to; var dd = R.parse(to); view = { y: dd.getUTCFullYear(), m: dd.getUTCMonth() }; } else selected = k.ref.slice(2);
+    if (to) { selected = to; var dd = R.parse(to); view = { y: dd.getUTCFullYear(), m: dd.getUTCMonth() }; } else selected = k.ref.slice(k.ref.indexOf(':') + 1);
     C.op({ op: 'moveReport', id: k.id, ref: k.ref, to: to || '' }).then(function (r) { if (!r.ok) toast(r.message, true); });
   }
   function toggleDone(key, done) {
@@ -177,6 +277,6 @@
   $('repToday').addEventListener('click', function () { var t = C.todayStr(); view = { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; selected = t; render(); });
 
   $('repDow').innerHTML = DOW.map(function (n) { return '<div class="dow">' + n + '</div>'; }).join('');
-  C.subscribe(render);
-  resetForm(); render();
+  C.subscribe(function () { fillHalls($('xHall').value); render(); });
+  resetForm(); xReset(); fillHalls(); render();
 })();

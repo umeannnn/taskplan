@@ -60,7 +60,30 @@
     if (h.end < h.start) return { error: 'bad_period_order', status: 400 };
     return { value: { name: name, start: h.start, end: h.end } };
   }
-  var REF_RE = /^[mr]:\d{4}-\d{2}-\d{2}$/; // m: 월간 보고서 작성, r: 결과보고서 작성
+  // m: 월간 보고서 작성, r: 결과보고서 작성, x<반복일정 id>: 추가로 제공해야 하는 데이터 등 직접 만든 반복 일정
+  var REF_RE = /^(?:[mr]|x[a-z0-9]{1,20}):\d{4}-\d{2}-\d{2}$/;
+
+  // 반복 일정 검증. { error, status } 또는 { value }
+  function checkItem(it) {
+    it = it || {};
+    var name = clean(it.name, 100).trim();
+    if (!name) return { error: 'name_required', status: 400 };
+    var freq = ['once', 'weekly', 'monthly'].indexOf(it.freq) >= 0 ? it.freq : 'weekly';
+    var out = { name: name, freq: freq, shift: ['next', 'prev', 'none'].indexOf(it.shift) >= 0 ? it.shift : 'next' };
+    if (freq === 'once') {
+      if (!DATE_RE.test(it.date || '')) return { error: 'bad_date', status: 400 };
+      out.date = it.date;
+    } else if (freq === 'weekly') {
+      var w = Number(it.weekday), iv = Math.floor(Number(it.interval) || 1);
+      if (!(w >= 1 && w <= 5) || w !== Math.floor(w)) return { error: 'bad_weekday', status: 400 };
+      out.weekday = w; out.interval = Math.min(Math.max(iv, 1), 8);
+    } else {
+      var m = Number(it.dom), iv2 = Math.floor(Number(it.interval) || 1);
+      if (!(m >= 0 && m <= 31) || m !== Math.floor(m)) return { error: 'bad_day', status: 400 };
+      out.dom = m; out.interval = Math.min(Math.max(iv2, 1), 12); // dom 0 = 말일
+    }
+    return { value: out };
+  }
 
   function cleanPlan(p) {
     var time = p.time === '16:30' ? '16:30' : '10:30';
@@ -232,6 +255,33 @@
       data.halls = data.halls.filter(function (x) { return x.id !== body.id; });
       ['done', 'moved'].forEach(function (k) {
         Object.keys(data.reportState[k]).forEach(function (key) { if (key.indexOf(body.id + '|') === 0) delete data.reportState[k][key]; });
+      });
+
+    } else if (op === 'addHallItem') {
+      var ah = data.halls.filter(function (x) { return x.id === body.hallId; })[0];
+      if (!ah) return { error: 'hall_not_found', status: 404 };
+      var ci = checkItem(body.item);
+      if (ci.error) return ci;
+      ah.items = ah.items || [];
+      var ni = Object.assign({ id: newId().replace(/[^a-z0-9]/g, '').slice(0, 14) }, ci.value);
+      ah.items.push(ni);
+      res.savedId = ni.id;
+
+    } else if (op === 'updateHallItem') {
+      var uh2 = data.halls.filter(function (x) { return x.id === body.hallId; })[0];
+      var ui = uh2 && (uh2.items || []).filter(function (x) { return x.id === body.itemId; })[0];
+      if (!ui) return { error: 'hall_not_found', status: 404 };
+      var cj = checkItem(body.item);
+      if (cj.error) return cj;
+      ['date', 'weekday', 'dom', 'interval'].forEach(function (k) { delete ui[k]; });
+      Object.assign(ui, cj.value);
+
+    } else if (op === 'deleteHallItem') {
+      var dh = data.halls.filter(function (x) { return x.id === body.hallId; })[0];
+      if (!dh) return { error: 'hall_not_found', status: 404 };
+      dh.items = (dh.items || []).filter(function (x) { return x.id !== body.itemId; });
+      ['done', 'moved'].forEach(function (k) {
+        Object.keys(data.reportState[k]).forEach(function (key) { if (key.indexOf(body.hallId + '|x' + body.itemId + ':') === 0) delete data.reportState[k][key]; });
       });
 
     } else if (op === 'setReportDone') {
