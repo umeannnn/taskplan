@@ -83,6 +83,12 @@
       var m = Number(it.dom), iv2 = Math.floor(Number(it.interval) || 1);
       if (!(m >= 0 && m <= 31) || m !== Math.floor(m)) return { error: 'bad_day', status: 400 };
       out.dom = m; out.interval = Math.min(Math.max(iv2, 1), 12); // dom 0 = 말일
+      // 한 달에 두 번(예: 15일·말일) — dom2 가 있으면 같은 달에 한 번 더
+      if (it.dom2 !== undefined && it.dom2 !== null && it.dom2 !== '') {
+        var m2 = Number(it.dom2);
+        if (!(m2 >= 0 && m2 <= 31) || m2 !== Math.floor(m2)) return { error: 'bad_day', status: 400 };
+        out.dom2 = m2;
+      }
     }
     return { value: out };
   }

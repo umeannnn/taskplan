@@ -264,10 +264,11 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
         <div class="row f">
           <div style="flex:1 1 100px" id="xWeekBox"><label>요일</label><select id="xWeekday"><option value="1">월요일</option><option value="2">화요일</option><option value="3">수요일</option><option value="4">목요일</option><option value="5">금요일</option></select></div>
           <div style="flex:1 1 100px" id="xDomBox"><label>일자</label><select id="xDom"></select></div>
+          <div style="flex:1 1 100px" id="xDom2Box"><label>두 번째 일자 (선택)</label><select id="xDom2"></select></div>
           <div style="flex:1 1 130px" id="xDateBox"><label>날짜</label><input type="date" id="xDate"></div>
         </div>
         <div class="f"><label>영업일이 아니면</label><select id="xShift"><option value="next">다음 영업일로</option><option value="prev">이전 영업일로</option><option value="none">그대로 두기</option></select></div>
-        <div class="hint" id="xHint">채용관 운영기간 안에서만 반복됩니다. 간격은 운영 시작일 기준으로 셉니다.</div>
+        <div class="hint" id="xHint">채용관 운영기간 안에서만 반복됩니다. 간격은 운영 시작일 기준으로 셉니다. 격주 데이터처럼 한 달에 두 번이면 "매월"에서 두 번째 일자까지 고르세요 (예: 15일 + 말일).</div>
         <div class="row"><button class="primary" id="xSave" type="button">추가</button><button id="xCancel" type="button" style="display:none">취소</button></div>
       </section>
     </div>

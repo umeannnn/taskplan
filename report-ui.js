@@ -51,18 +51,22 @@
     var a = R.parse(h.start), y = a.getUTCFullYear(), m = a.getUTCMonth();
     for (var k = 0; k < 600; k += (it.interval || 1)) {
       var yy = y + Math.floor((m + k) / 12), mm = (m + k) % 12;
-      var dom = it.dom === 0 ? daysIn(yy, mm) : Math.min(it.dom, daysIn(yy, mm));
-      d = yy + '-' + pad(mm + 1) + '-' + pad(dom);
-      if (d > h.end) break;
-      if (d >= h.start) out.push(shiftDate(d, it.shift));
+      var doms = [it.dom]; if (it.dom2 !== undefined && it.dom2 !== null) doms.push(it.dom2);
+      var dim = daysIn(yy, mm), first = yy + '-' + pad(mm + 1) + '-01';
+      if (first > h.end) break;
+      doms.forEach(function (dm) {
+        var dd = yy + '-' + pad(mm + 1) + '-' + pad(dm === 0 ? dim : Math.min(dm, dim));
+        if (dd >= h.start && dd <= h.end) { var s = shiftDate(dd, it.shift); if (out.indexOf(s) < 0) out.push(s); }
+      });
     }
     return out;
   }
+  function domText(d) { return d === 0 ? '말일' : d + '일'; }
   function ruleText(it) {
     var sh = it.shift === 'prev' ? ' · 영업일 아니면 이전 영업일' : it.shift === 'none' ? ' · 날짜 그대로' : '';
     if (it.freq === 'once') return '한 번 · ' + it.date + sh;
     if (it.freq === 'weekly') return (it.interval > 1 ? it.interval + '주마다 ' : '매주 ') + DOW[it.weekday] + '요일' + sh;
-    return (it.interval > 1 ? it.interval + '개월마다 ' : '매월 ') + (it.dom === 0 ? '말일' : it.dom + '일') + sh;
+    return (it.interval > 1 ? it.interval + '개월마다 ' : '매월 ') + domText(it.dom) + (it.dom2 !== undefined && it.dom2 !== null ? ' · ' + domText(it.dom2) : '') + sh;
   }
 
   // from~to 사이에 보이는 모든 일정 (이동한 회차는 옮긴 날짜 기준)
@@ -146,6 +150,7 @@
     var f = $('xFreq').value;
     $('xWeekBox').style.display = f === 'weekly' ? '' : 'none';
     $('xDomBox').style.display = f === 'monthly' ? '' : 'none';
+    $('xDom2Box').style.display = f === 'monthly' ? '' : 'none';
     $('xDateBox').style.display = f === 'once' ? '' : 'none';
     $('xIntBox').style.display = f === 'once' ? 'none' : '';
     var n = f === 'weekly' ? 8 : 12, o = '';
@@ -154,7 +159,7 @@
     $('xIntLabel').textContent = f === 'weekly' ? '몇 주마다' : '몇 개월마다';
   }
   function xReset() {
-    editItem = null; $('xName').value = ''; $('xFreq').value = 'weekly'; $('xWeekday').value = '1'; $('xDom').value = '0'; $('xDate').value = ''; $('xShift').value = 'next';
+    editItem = null; $('xName').value = ''; $('xFreq').value = 'weekly'; $('xWeekday').value = '1'; $('xDom').value = '0'; $('xDom2').value = ''; $('xDate').value = ''; $('xShift').value = 'next';
     $('xSave').textContent = '추가'; $('xCancel').style.display = 'none'; $('xHall').disabled = false; xFormFreq(); $('xInt').value = '1';
   }
   function xStart(hid, iid) {
@@ -163,7 +168,7 @@
     editItem = { hallId: hid, itemId: iid }; fillHalls(hid); $('xHall').value = hid; $('xHall').disabled = true;
     $('xName').value = it.name; $('xFreq').value = it.freq; xFormFreq();
     if (it.freq === 'weekly') { $('xWeekday').value = String(it.weekday); $('xInt').value = String(it.interval || 1); }
-    if (it.freq === 'monthly') { $('xDom').value = String(it.dom); $('xInt').value = String(it.interval || 1); }
+    if (it.freq === 'monthly') { $('xDom').value = String(it.dom); $('xDom2').value = it.dom2 === undefined || it.dom2 === null ? '' : String(it.dom2); $('xInt').value = String(it.interval || 1); }
     if (it.freq === 'once') $('xDate').value = it.date;
     $('xShift').value = it.shift || 'next'; $('xSave').textContent = '수정 저장'; $('xCancel').style.display = '';
     $('xName').focus();
@@ -176,7 +181,7 @@
     if (!name) { toast('일정 이름을 입력해 주세요.', true); return; }
     var item = { name: name, freq: f, shift: $('xShift').value };
     if (f === 'weekly') { item.weekday = Number($('xWeekday').value); item.interval = Number($('xInt').value); }
-    if (f === 'monthly') { item.dom = Number($('xDom').value); item.interval = Number($('xInt').value); }
+    if (f === 'monthly') { item.dom = Number($('xDom').value); if ($('xDom2').value !== '') item.dom2 = Number($('xDom2').value); item.interval = Number($('xInt').value); }
     if (f === 'once') { item.date = $('xDate').value; if (!item.date) { toast('날짜를 선택해 주세요.', true); return; } }
     var body = editItem ? { op: 'updateHallItem', hallId: editItem.hallId, itemId: editItem.itemId, item: item } : { op: 'addHallItem', hallId: hid, item: item };
     C.op(body).then(function (r) {
@@ -193,7 +198,7 @@
     if (xd && confirm('이 반복 일정을 삭제할까요? 완료 표시도 함께 사라집니다.')) C.op({ op: 'deleteHallItem', hallId: xd.getAttribute('data-h'), itemId: xd.getAttribute('data-i') }).then(function (r) { if (!r.ok) toast(r.message, true); });
   });
   var xdom = '<option value="0">말일</option>'; for (var xi = 1; xi <= 31; xi++) xdom += '<option value="' + xi + '">' + xi + '일</option>';
-  $('xDom').innerHTML = xdom;
+  $('xDom').innerHTML = xdom; $('xDom2').innerHTML = '<option value="">없음 (월 1회)</option>' + xdom;
   $('rDay').innerHTML = xdom; $('rDay').value = '2';
 
   // ---- 이동·완료 ----
