@@ -101,8 +101,8 @@
       var inMonth = R.parse(d).getUTCMonth() === view.m, hol = C.holidayLabel(d);
       var cls = 'cell' + (inMonth ? '' : ' other') + (d === today ? ' today' : '') + (d === selected ? ' sel' : '') + (hol || wd === 0 || wd === 6 ? ' off' : '');
       var list = by[d] || [];
-      var chips = list.slice(0, 3).map(function (o) {
-        return '<div class="chip ' + KIND[o.kind].cls + (o.done ? ' done' : '') + '" draggable="true" data-key="' + esc(o.key) + '" title="' + esc(label(o)) + '">' +
+      var chips = list.map(function (o, oi) {
+        return '<div class="chip ' + KIND[o.kind].cls + (oi >= 3 ? ' xtra' : '') + (o.done ? ' done' : '') + '" draggable="true" data-key="' + esc(o.key) + '" title="' + esc(label(o)) + '">' +
           '<span class="ck" data-key="' + esc(o.key) + '" data-done="' + (o.done ? 1 : 0) + '">' + (o.done ? '☑' : '☐') + '</span>' + (o.moved ? '✎ ' : '') +
           '<span class="pre">' + esc(kindLabel(o) + ' · ') + '</span><span class="tt">' + esc(o.h.name) + '</span></div>';
       }).join('');
