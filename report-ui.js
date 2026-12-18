@@ -20,10 +20,13 @@
     var out = [];
     var a = R.parse(h.start), b = R.parse(h.end);
     var y = a.getUTCFullYear(), m = a.getUTCMonth(), ey = b.getUTCFullYear(), em = b.getUTCMonth();
+    // 마감일이 그 달 말일이면 익월 보고일까지 한 번 더 (예: 12/31 마감 → 1/2 보고서 작성)
+    var lastLimit = h.end;
+    if (b.getUTCDate() === daysIn(ey, em)) { var ny = em === 11 ? ey + 1 : ey, nm = (em + 1) % 12, rd0 = h.reportDay === undefined ? 2 : h.reportDay; lastLimit = ny + '-' + pad(nm + 1) + '-' + pad(rd0 === 0 ? daysIn(ny, nm) : Math.min(rd0, daysIn(ny, nm))); ey = ny; em = nm; }
     for (var n = 0; n < 600 && (y < ey || (y === ey && m <= em)); n++) {
       var rd = h.reportDay === undefined ? 2 : h.reportDay, dim = daysIn(y, m);
       var second = y + '-' + pad(m + 1) + '-' + pad(rd === 0 || rd > dim ? dim : rd);
-      if (second >= h.start && second <= h.end) out.push({ kind: 'm', natural: C.nextBusinessDay(second) });
+      if (second >= h.start && second <= lastLimit) out.push({ kind: 'm', natural: C.nextBusinessDay(second) });
       m++; if (m > 11) { m = 0; y++; }
     }
     out.push({ kind: 'r', natural: C.addBusinessDays(h.end, 5) });
