@@ -58,7 +58,9 @@
     if (!name) return { error: 'name_required', status: 400 };
     if (!DATE_RE.test(h.start || '') || !DATE_RE.test(h.end || '')) return { error: 'bad_period', status: 400 };
     if (h.end < h.start) return { error: 'bad_period_order', status: 400 };
-    return { value: { name: name, start: h.start, end: h.end } };
+    var rd = h.reportDay === undefined || h.reportDay === '' ? 2 : Math.floor(Number(h.reportDay));
+    if (!(rd >= 0 && rd <= 31)) return { error: 'bad_day', status: 400 }; // 0 = 말일
+    return { value: { name: name, start: h.start, end: h.end, reportDay: rd } };
   }
   // m: 월간 보고서 작성, r: 결과보고서 작성, x<반복일정 id>: 추가로 제공해야 하는 데이터 등 직접 만든 반복 일정
   var REF_RE = /^(?:[mr]|x[a-z0-9]{1,20}):\d{4}-\d{2}-\d{2}$/;

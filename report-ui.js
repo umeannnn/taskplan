@@ -21,7 +21,8 @@
     var a = R.parse(h.start), b = R.parse(h.end);
     var y = a.getUTCFullYear(), m = a.getUTCMonth(), ey = b.getUTCFullYear(), em = b.getUTCMonth();
     for (var n = 0; n < 600 && (y < ey || (y === ey && m <= em)); n++) {
-      var second = y + '-' + pad(m + 1) + '-02';
+      var rd = h.reportDay === undefined ? 2 : h.reportDay, dim = daysIn(y, m);
+      var second = y + '-' + pad(m + 1) + '-' + pad(rd === 0 || rd > dim ? dim : rd);
       if (second >= h.start && second <= h.end) out.push({ kind: 'm', natural: C.nextBusinessDay(second) });
       m++; if (m > 11) { m = 0; y++; }
     }
@@ -125,7 +126,7 @@
     $('repList').innerHTML = hs.length ? hs.map(function (h) {
       var sc = hallSchedule(h), res = sc.filter(function (o) { return o.kind === 'r'; })[0];
       return '<div class="item"><div class="t">' + esc(h.name) + '</div><div class="m">운영기간 ' + esc(h.start) + ' ~ ' + esc(h.end) + '</div>' +
-        '<div class="m">보고서 작성 ' + sc.filter(function (o) { return o.kind === 'm'; }).length + '회 · 결과보고서 ' + esc(C.fmt(res.natural)) + '</div>' +
+        '<div class="m">매월 ' + (h.reportDay === 0 ? '말일' : (h.reportDay === undefined ? 2 : h.reportDay) + '일') + ' 보고서 작성 ' + sc.filter(function (o) { return o.kind === 'm'; }).length + '회 · 결과보고서 ' + esc(C.fmt(res.natural)) + '</div>' +
         (h.items || []).map(function (it) {
           return '<div class="m" style="margin-top:4px">▸ <b>' + esc(it.name) + '</b> · ' + esc(ruleText(it)) +
             ' <button class="xedit" data-h="' + esc(h.id) + '" data-i="' + esc(it.id) + '" type="button" style="height:24px;padding:0 8px;font-size:12px">수정</button>' +
@@ -193,6 +194,7 @@
   });
   var xdom = '<option value="0">말일</option>'; for (var xi = 1; xi <= 31; xi++) xdom += '<option value="' + xi + '">' + xi + '일</option>';
   $('xDom').innerHTML = xdom;
+  $('rDay').innerHTML = xdom; $('rDay').value = '2';
 
   // ---- 이동·완료 ----
   function split(key) { var i = key.indexOf('|'); return { id: key.slice(0, i), ref: key.slice(i + 1) }; }
@@ -250,15 +252,15 @@
   });
 
   // ---- 등록/수정 폼 ----
-  function resetForm() { editId = null; $('rName').value = ''; $('rStart').value = ''; $('rEnd').value = ''; $('rSave').textContent = '등록'; $('rCancel').style.display = 'none'; $('rFormTitle').textContent = '채용관 등록'; }
+  function resetForm() { editId = null; $('rName').value = ''; $('rStart').value = ''; $('rEnd').value = ''; $('rDay').value = '2'; $('rSave').textContent = '등록'; $('rCancel').style.display = 'none'; $('rFormTitle').textContent = '채용관 등록'; }
   function startEdit(id) {
     var h = (S.halls || []).filter(function (x) { return x.id === id; })[0]; if (!h) return;
-    editId = id; $('rName').value = h.name; $('rStart').value = h.start; $('rEnd').value = h.end;
+    editId = id; $('rName').value = h.name; $('rStart').value = h.start; $('rEnd').value = h.end; $('rDay').value = String(h.reportDay === undefined ? 2 : h.reportDay);
     $('rSave').textContent = '수정 저장'; $('rCancel').style.display = ''; $('rFormTitle').textContent = '채용관 수정'; $('rName').focus();
   }
   $('rCancel').addEventListener('click', resetForm);
   $('rSave').addEventListener('click', function () {
-    var hall = { name: $('rName').value.trim(), start: $('rStart').value, end: $('rEnd').value };
+    var hall = { name: $('rName').value.trim(), start: $('rStart').value, end: $('rEnd').value, reportDay: Number($('rDay').value) };
     if (!hall.name) { toast('채용관명을 입력해 주세요.', true); return; }
     if (!hall.start || !hall.end) { toast('운영 시작일과 종료일을 입력해 주세요.', true); return; }
     if (hall.end < hall.start) { toast('운영 종료일이 시작일보다 빠를 수 없습니다.', true); return; }
