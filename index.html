@@ -80,6 +80,8 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   .chip .ck { cursor: pointer; margin-right: 3px; text-decoration: none; display: inline-block; }
   .item.done .t { text-decoration: line-through; color: var(--sub); }
   .chip.third { background: #fee2e2; color: #dc2626; font-weight: 700; }
+  .chip.report { background: #0d9488; }
+  .chip.report.result { background: #b45309; }
   .chip.stg2 { background: var(--stg2); }
   .chip.branch { background: var(--branch); }
   .more { font-size: 10.5px; color: var(--sub); }
@@ -166,6 +168,7 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   <div id="userBox"><span id="userEmail"></span><button id="memBtn" type="button" style="display:none;height:30px;padding:0 10px">멤버 관리</button><button id="logoutBtn" type="button" style="height:30px;padding:0 10px">로그아웃</button></div>
   <nav class="tabs">
     <button id="tabCal" class="on" type="button">배포 캘린더</button>
+    <button id="tabReport" type="button">보고서 캘린더</button>
     <button id="tabJira" type="button">Jira 기획서 작성</button>
     <button id="tabPlans" type="button">기획서 리스트</button>
   </nav>
@@ -211,6 +214,41 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
           <button id="hAdd">추가</button>
         </div>
         <div id="hList" style="margin-top:8px"></div>
+      </section>
+    </div>
+  </aside>
+</main>
+</div>
+
+<div id="repView" style="display:none">
+<main>
+  <div class="card">
+    <div class="cal-head">
+      <button id="repPrev" type="button">◀</button>
+      <h2 id="repTitle"></h2>
+      <button id="repNext" type="button">▶</button>
+      <button id="repToday" type="button">오늘</button>
+    </div>
+    <div class="legend">
+      <label style="cursor:default"><span class="dot" style="background:#0d9488"></span>보고서 작성 (운영기간 중 매월 2일)</label>
+      <label style="cursor:default"><span class="dot" style="background:#b45309"></span>결과보고서 작성 (마감일 + 5영업일)</label>
+    </div>
+    <div class="grid" id="repDow"></div>
+    <div class="grid" id="repGrid"></div>
+  </div>
+  <aside class="side">
+    <div class="card">
+      <section><h3 id="repSelTitle">날짜를 선택하세요</h3><div id="repSelBody"></div></section>
+      <section><h3>등록한 채용관</h3><div id="repList"></div></section>
+      <section>
+        <h3 id="rFormTitle">채용관 등록</h3>
+        <div class="f"><label>채용관명</label><input id="rName" maxlength="100" placeholder="예) 2026 한국보건산업진흥원 채용관"></div>
+        <div class="row f">
+          <div style="flex:1 1 130px"><label>운영 시작일</label><input type="date" id="rStart"></div>
+          <div style="flex:1 1 130px"><label>운영 종료일 (마감일)</label><input type="date" id="rEnd"></div>
+        </div>
+        <div class="hint">운영기간 안의 매월 2일에 보고서 작성 일정이, 마감일 + 5영업일에 결과보고서 작성 일정이 자동으로 생깁니다. 영업일이 아니면 바로 다음 영업일로 잡힙니다.</div>
+        <div class="row"><button class="primary" id="rSave" type="button">등록</button><button id="rCancel" type="button" style="display:none">취소</button></div>
       </section>
     </div>
   </aside>
@@ -344,7 +382,7 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   var TYPE_LABEL = { regular: '정기', urgent: '긴급' };
   var LS_KEY = 'taskplan-local-v1';
   var S = window.TaskplanStore;
-  var state = { requests: [], holidays: [], plans: [], trash: [], local: false };
+  var state = { requests: [], holidays: [], plans: [], trash: [], halls: [], reportState: { done: {}, moved: {} }, local: false };
   var listeners = [];
   var view = (function () { var t = todayStr(); return { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; })();
   var selected = null;
@@ -379,9 +417,10 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   function localLoad() { var d; try { d = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) {} d = S.normalize(d); S.purgeExpired(d, Date.now()); return d; }
   function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify(dataOf())); } catch (e) {} }
 
-  function dataOf() { return { requests: state.requests, holidays: state.holidays, plans: state.plans, trash: state.trash }; }
+  function dataOf() { return { requests: state.requests, holidays: state.holidays, plans: state.plans, trash: state.trash, halls: state.halls, reportState: state.reportState }; }
   function applyData(d) {
     state.requests = d.requests || []; state.holidays = d.holidays || []; state.plans = d.plans || []; state.trash = d.trash || [];
+    state.halls = d.halls || []; state.reportState = { done: (d.reportState && d.reportState.done) || {}, moved: (d.reportState && d.reportState.moved) || {} };
     buildRules(); render();
     listeners.forEach(function (f) { try { f(); } catch (e) {} });
   }
@@ -418,12 +457,13 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
     unauthorized: '로그인이 만료되었습니다. 페이지를 새로고침해 로그인해 주세요.', not_invited: '이 계정은 초대되지 않았습니다.',
     step_order: '브랜치 요청일은 stg2 요청일보다 늦을 수 없습니다.', step_after_deploy: '배포일보다 늦은 날짜로는 옮길 수 없습니다.',
     not_business_day: '주말에는 요청할 수 없습니다.',
+    bad_period: '운영 시작일과 종료일을 입력해 주세요.', bad_period_order: '운영 종료일이 시작일보다 빠를 수 없습니다.', hall_not_found: '채용관을 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.',
     trash_not_found: '휴지통에서 찾을 수 없습니다. 이미 복구되었거나 삭제되었을 수 있습니다.'
   };
   // 결과: { ok, savedId, notice } 또는 { ok:false, error, message }
   // 속도: 체크·날짜 이동·삭제처럼 기존 항목만 바꾸는 작업은 화면에 먼저 반영하고(낙관적 갱신) 서버 저장은 뒤에서 처리한다.
   // 서버 요청은 한 줄로 순서대로 보내서, 연속 클릭해도 서로 덮어쓰지 않는다.
-  var OPTIMISTIC = { setDone: 1, moveStep: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1 };
+  var OPTIMISTIC = { setDone: 1, moveStep: 1, moveRequest: 1, deleteRequest: 1, deletePlan: 1, purgePlan: 1, emptyTrash: 1, deleteHoliday: 1, setReportDone: 1, moveReport: 1, deleteHall: 1 };
   var queue = Promise.resolve(), pending = 0, opSeq = 0; // opSeq: 변경을 보낼 때마다 증가 (조회 응답이 그보다 오래된 것인지 판별)
   function savingUi() { var el = document.getElementById('saving'); if (el) el.style.display = pending > 0 ? 'block' : 'none'; }
   window.addEventListener('beforeunload', function (e) { if (pending > 0) { e.preventDefault(); e.returnValue = ''; return ''; } });
@@ -721,11 +761,11 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
   function saveFold(o) { try { localStorage.setItem(LS_FOLD, JSON.stringify(o)); } catch (e) {} }
   function applyFold() {
     var f = foldState();
-    Array.prototype.forEach.call(document.querySelectorAll('.side section'), function (sec, i) { sec.classList.toggle('closed', !!f['s' + i]); });
+    Array.prototype.forEach.call(document.querySelectorAll('#calView .side section'), function (sec, i) { sec.classList.toggle('closed', !!f['s' + i]); });
     var main = document.querySelector('#calView main'); main.classList.toggle('nopanel', !!f.panel);
     $('panelBtn').textContent = f.panel ? '◂ 리스트 펼치기' : '리스트 접기 ▸';
   }
-  Array.prototype.forEach.call(document.querySelectorAll('.side section'), function (sec, i) {
+  Array.prototype.forEach.call(document.querySelectorAll('#calView .side section'), function (sec, i) {
     sec.querySelector('h3.fold').addEventListener('click', function () {
       var f = foldState(); f['s' + i] = !f['s' + i]; saveFold(f); applyFold();
     });
@@ -746,6 +786,10 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
     op: op,
     subscribe: function (f) { listeners.push(f); },
     isDeployDay: function (d) { return rules.isDeployDay(d); },
+    isBusinessDay: function (d) { return rules.isBusinessDay(d); },
+    nextBusinessDay: function (d) { return rules.nextBusinessDay(d); },
+    addBusinessDays: function (d, n) { return rules.addBusinessDays(d, n); },
+    holidayLabel: function (d) { return rules.isHoliday(d) ? state.holidayMap[d] : ''; },
     todayStr: todayStr,
     fmt: fmt,
     TRASH_DAYS: S.TRASH_DAYS
@@ -761,6 +805,7 @@ window.__early = fetch('/api/data').then(function (r) { return r.json().then(fun
 </script>
 <script src="jira-ui.js"></script>
 <script src="plans-ui.js"></script>
+<script src="report-ui.js"></script>
 <script src="auth-ui.js"></script>
 </body>
 </html>

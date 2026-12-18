@@ -73,6 +73,18 @@
       }
       return d;
     }
+    // 그날이 영업일이면 그날, 아니면 바로 다음 영업일
+    function nextBusinessDay(s) {
+      var d = s;
+      for (var i = 0; i < 60; i++) { if (isBusinessDay(d)) return d; d = addDays(d, 1); }
+      return s;
+    }
+    // s 다음 날부터 세어 n번째 영업일
+    function addBusinessDays(s, n) {
+      var d = s, left = n;
+      for (var i = 0; i < 400 && left > 0; i++) { d = addDays(d, 1); if (isBusinessDay(d)) left--; }
+      return d;
+    }
     // 배포 요청 1건 -> 4개 일정
     function schedule(dateStr, kind) {
       var stg2 = prevDeployDay(dateStr);
@@ -84,7 +96,7 @@
       };
     }
     return { isHoliday: isHoliday, isBusinessDay: isBusinessDay, isDeployDay: isDeployDay,
-      prevDeployDay: prevDeployDay, subBusinessDays: subBusinessDays, schedule: schedule };
+      prevDeployDay: prevDeployDay, subBusinessDays: subBusinessDays, nextBusinessDay: nextBusinessDay, addBusinessDays: addBusinessDays, schedule: schedule };
   }
 
   var api = { DEFAULT_HOLIDAYS: DEFAULT_HOLIDAYS, TIMES: TIMES, makeRules: makeRules, parse: parse, iso: iso, addDays: addDays };

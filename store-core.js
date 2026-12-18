@@ -14,7 +14,9 @@
 
   function normalize(d) {
     d = d || {};
-    return { requests: d.requests || [], holidays: d.holidays || [], plans: d.plans || [], trash: d.trash || [], applied: d.applied || [] };
+    var rs = d.reportState || {};
+    return { requests: d.requests || [], holidays: d.holidays || [], plans: d.plans || [], trash: d.trash || [], applied: d.applied || [],
+      halls: d.halls || [], reportState: { done: rs.done || {}, moved: rs.moved || {} } };
   }
 
   // 휴지통에 30일이 지난 항목을 제거. 변경이 있으면 true
@@ -48,6 +50,17 @@
       urgentReason: r.kind === 'urgent' ? clean(r.urgentReason, 300).trim() : ''
     };
   }
+
+  // 보고서 일정용 채용관(이름 + 운영기간) 검증. { error, status } 또는 { value }
+  function checkHall(h) {
+    h = h || {};
+    var name = clean(h.name, 100).trim();
+    if (!name) return { error: 'name_required', status: 400 };
+    if (!DATE_RE.test(h.start || '') || !DATE_RE.test(h.end || '')) return { error: 'bad_period', status: 400 };
+    if (h.end < h.start) return { error: 'bad_period_order', status: 400 };
+    return { value: { name: name, start: h.start, end: h.end } };
+  }
+  var REF_RE = /^[mr]:\d{4}-\d{2}-\d{2}$/; // m: 월간 보고서 작성, r: 결과보고서 작성
 
   function cleanPlan(p) {
     var time = p.time === '16:30' ? '16:30' : '10:30';
@@ -200,6 +213,44 @@
       } else rp.inCalendar = false;
       data.plans.push(rp);
       res.savedId = rp.id;
+
+    } else if (op === 'addHall') {
+      var ch = checkHall(body.hall);
+      if (ch.error) return ch;
+      var nh = Object.assign({ id: newId(), createdAt: nowIso }, ch.value);
+      data.halls.push(nh);
+      res.savedId = nh.id;
+
+    } else if (op === 'updateHall') {
+      var uh = data.halls.filter(function (x) { return x.id === body.id; })[0];
+      if (!uh) return { error: 'hall_not_found', status: 404 };
+      var cu = checkHall(body.hall);
+      if (cu.error) return cu;
+      Object.assign(uh, cu.value);
+
+    } else if (op === 'deleteHall') {
+      data.halls = data.halls.filter(function (x) { return x.id !== body.id; });
+      ['done', 'moved'].forEach(function (k) {
+        Object.keys(data.reportState[k]).forEach(function (key) { if (key.indexOf(body.id + '|') === 0) delete data.reportState[k][key]; });
+      });
+
+    } else if (op === 'setReportDone') {
+      if (!data.halls.some(function (x) { return x.id === body.id; })) return { error: 'hall_not_found', status: 404 };
+      if (!REF_RE.test(body.ref || '')) return { error: 'bad_date', status: 400 };
+      var dk = body.id + '|' + body.ref;
+      if (body.done) data.reportState.done[dk] = nowIso; else delete data.reportState.done[dk];
+
+    } else if (op === 'moveReport') {
+      // 이번 회차만 다른 날짜로 이동 (ref = 원래 회차, to = 옮길 날짜, 빈 값이면 원래대로)
+      if (!data.halls.some(function (x) { return x.id === body.id; })) return { error: 'hall_not_found', status: 404 };
+      if (!REF_RE.test(body.ref || '')) return { error: 'bad_date', status: 400 };
+      var mk = body.id + '|' + body.ref;
+      if (!body.to) { delete data.reportState.moved[mk]; }
+      else {
+        if (!DATE_RE.test(body.to)) return { error: 'bad_date', status: 400 };
+        data.reportState.moved[mk] = body.to;
+      }
+      delete data.reportState.done[mk];
 
     } else if (op === 'purgePlan') {
       data.trash = data.trash.filter(function (x) { return x.id !== body.id; });

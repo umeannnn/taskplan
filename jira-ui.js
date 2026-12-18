@@ -11,6 +11,8 @@
     $('calView').style.display = which === 'cal' ? '' : 'none';
     $('jiraView').style.display = which === 'jira' ? '' : 'none';
     $('plansView').style.display = which === 'plans' ? 'block' : 'none';
+    $('repView').style.display = which === 'rep' ? '' : 'none';
+    $('tabReport').classList.toggle('on', which === 'rep');
     $('tabCal').classList.toggle('on', which === 'cal');
     $('tabJira').classList.toggle('on', which === 'jira');
     $('tabPlans').classList.toggle('on', which === 'plans');
@@ -18,6 +20,7 @@
   }
   $('tabCal').addEventListener('click', function () { showTab('cal'); });
   $('tabJira').addEventListener('click', function () { showTab('jira'); });
+  $('tabReport').addEventListener('click', function () { showTab('rep'); });
   $('tabPlans').addEventListener('click', function () { showTab('plans'); });
 
   // ---- 요청자 정보 기억 (이 브라우저) ----
@@ -258,4 +261,5 @@
   loadMe(); applyType(); render();
   if (location.hash === '#jira') showTab('jira');
   if (location.hash === '#plans') showTab('plans');
+  if (location.hash === '#rep') showTab('rep');
 })();
